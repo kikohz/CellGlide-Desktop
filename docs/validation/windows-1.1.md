@@ -80,5 +80,20 @@
 - §10 第 2 项的移除和取消、第 3、4、8 项：2026-11-23 用户决定不再测，验收到此结束。
 - 计划里另加的：停掉 Apple Mobile Device Service 时无线仍可用；每一步前后和会话中的快照。
 - 一开始就插线用 USB（之前没连无线）时，拔线后 iPhone 会不会弹「无法加入网络」：电脑这时不开接入点。要不要改由 iOS 判断，待定。
-- 1.1.0 发布说明（草稿 `docs/release/windows-1.1.0-notes.md`）和版本号 1.1.0 已做；发布要等 iOS 端 `hotspot-v1` 发版，用正式版 iOS 重跑「插线、睡眠、唤醒、拔线」。
+- 1.1.0 已于 2026-11-29 发布（见下节）。用正式版 iPhone 2.6.1 重跑「插线、睡眠、唤醒、拔线」由用户决定跳过，发布后的这几步没有在真机上复测过。
 - 终审（2026-11-23）：3 个重要、11 个小问题，除 I-3（等 iOS）外都已修好并复审；复审的 4 个小问题修了 3 个。留下的一个：如果唤醒信号丢了（电源事件 507 没来，时钟跳变又不到 35 秒），「睡眠中」标记不会清掉，拔线后不回到无线，要到下一次睡眠唤醒才恢复。很少见，没有修。
+
+## 发布（2026-11-29）
+
+- iOS 端：`hotspot-v1` 随 iPhone CellGlide 2.6.1 发布（CellProxy `2403124` 合进 main；用户确认 2.6.1 已上架）。发布说明写「需要 iPhone 上的 CellGlide 2.6.1 或更新版本」。
+- 复测：用户决定不在 CI 包上复测，直接发布。终审后的修复（含 I-1、I-2、M-6 的「睡眠中」标记）只有自动测试，没有在真机上跑过。
+- **发布构建**：workflow_dispatch，运行 46335761866（https://github.com/kikohz/CellGlide-Desktop/actions/runs/46335761866），**提交 C** `1558a66db19267beabe2fbac94066a7dc7c250d0`，全部任务通过。
+- **两个 zip 的 SHA-256**：
+  - x64 `573030de27653a9d99c4300f7bd75c1e0d7f7c7b64ab9eb4698aad1015a992e8`（40838559 字节）
+  - arm64 `11ba1629c01d99593057ebaf98ea714fce4f4b02f1d98f58532f007608d2ac60`（39451359 字节，测试版）
+  - `SHA256SUMS` `24c48a4c13f4c5bc2896369bb7fe6d21b4af0d344995094967822450f967e3c4`
+  - `install.ps1` `9141e6791f0772d49591bb24a1de30147806056e0e19e5af53a112157e2e418f`，`uninstall.ps1` `2052f07ae58961d182614085013521a1db1efb0587a1f237f574591689752648`
+- **上传**：`publish-windows.ps1 -Dist dist\windows\1.1.0-ci -Commit <C> -Upload`（便携 Node v22.23.4），六个对象依次上传，HEAD 全部 200、大小一致；下载回来的 x64 zip、`SHA256SUMS`、`latest.json`、两个脚本与本地逐字节相同；`published.sha256` 增加三行（`a60add5`）。
+- **官网**：CellProxy `windows-1.1` 分支 `2ef3edc`（`changelog.json` 加 Windows 1.1.0 三种语言、`release-windows.json` 取自 CI 数据），快进合并进 `main` 并推送。本机构建用 LF 检出的临时工作区；`build.py` 的 `ffprobe` 由 scratchpad 里的包装脚本从 mp4 的 `tkhd` 读宽高回答，文本一律按 LF 写出，网站文件没有为此修改。`check.py`（含副本重建）和 `--windows-release` 全部 PASS，`npm test` 通过。部署前逐个文件和线上比对：除 Cloudflare 自己插入的统计脚本外，只有三种语言的首页（Windows 版本号）、下载页（链接、大小、SHA-256、zip 安装命令）和更新日志页（新增 1.1.0）不同。部署为 cellglide-site 版本 `204ae1e0-a9e3-492c-938e-80eb2c92b2b2`（上传 9 个文件），部署后再比对，线上与构建结果相同；两个 zip 直链 200。
+- Linux：这次不发布（用户决定），`release-linux.json` 和 Linux 下载区未变。
+- 微软误报申诉、线上一行命令安装的冒烟：没有做。
