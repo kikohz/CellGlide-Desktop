@@ -2,7 +2,7 @@
 
 发布时把下面三种语言的条目放进 CellProxy `Website/changelog.json` 的一条新记录：`"platform": "windows"`、`"version": "1.1.0"`、`"date"` 为发布当天。
 
-待定（发布闸门，2026-11-23 终审 I-3）：iPhone 上需要的 CellGlide 版本号。拔线后回到无线（尤其是插着线时睡眠过）靠 iOS 端 `windows-hotspot` 分支的 `hotspot-v1`，目前只在未发版的测试机上验过。iOS 发版前不打标签、不发布；发版后把版本号填进 `<iOS 版本>`，并用正式版 iOS 重跑一次「插线、睡眠、唤醒、拔线」。
+iPhone 上需要的版本（2026-11-23 终审 I-3）：拔线后回到无线（尤其是插着线时睡眠过）靠 iOS 端的 `hotspot-v1`，它随 iPhone CellGlide 2.6.1 发布（CellProxy `2403124` 合进 main，用户 2026-11-29 确认 2.6.1 已上架）。发布前用正式版 2.6.1 重跑一次「插线、睡眠、唤醒、拔线」。
 
 ## zh
 
@@ -12,7 +12,7 @@
 - 电脑睡眠唤醒后，无线连接会自动重新连上
 - 无线连接期间，电脑自己连着的 Wi‑Fi 不受影响；断开后临时无线网络随即关闭
 - 无线连接取决于无线网卡，需要支持 Wi‑Fi Direct；已在 Intel Wi‑Fi 6 AX201 上验证。不支持时，设置里会说明原因
-- 需要 iPhone 上的 CellGlide <iOS 版本> 或更新版本
+- 需要 iPhone 上的 CellGlide 2.6.1 或更新版本
 - ARM64 版仍是测试版
 
 ## en
@@ -23,7 +23,7 @@
 - After the computer sleeps and wakes, the wireless connection comes back on its own
 - The Wi‑Fi your computer is on is not affected; the temporary wireless network closes when you disconnect
 - Wireless connection depends on the wireless card, which must support Wi‑Fi Direct; tested on Intel Wi‑Fi 6 AX201. When it isn't supported, Settings says why
-- Requires CellGlide <iOS version> or later on the iPhone
+- Requires CellGlide 2.6.1 or later on the iPhone
 - The ARM64 version is still a test build
 
 ## es
@@ -34,5 +34,5 @@
 - Cuando el ordenador sale de la suspensión, la conexión inalámbrica se recupera sola
 - El Wi‑Fi al que está conectado el ordenador no se ve afectado; la red inalámbrica temporal se cierra al desconectar
 - La conexión inalámbrica depende de la tarjeta inalámbrica, que debe admitir Wi‑Fi Direct; probada con Intel Wi‑Fi 6 AX201. Si no es compatible, Ajustes explica el motivo
-- Requiere CellGlide <versión de iOS> o posterior en el iPhone
+- Requiere CellGlide 2.6.1 o posterior en el iPhone
 - La versión ARM64 sigue siendo una versión de prueba
