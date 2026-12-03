@@ -7,15 +7,17 @@
 
 `cargo test --release -p cg-core -- --ignored relay_throughput --nocapture`
 
-`FakePhone` 的 SOCKS 回显，32 个并发连接各自双向传 64 MB（上下各 64 MB），计数的复制（`copy_counted`，带会话账本）对 `copy_bidirectional`，交替跑 2 轮。要求计数版不低于后者的 95%。不碰网络。
+`FakePhone` 的 SOCKS 回显，32 个并发连接各自双向传 64 MB（上下各 64 MB），三种复制各跑 3 轮、每轮轮换顺序：`copy_counted`（带会话账本）、`copy_counted`（不带会话）、`copy_bidirectional`。不碰网络。
 
-| 次数 | `copy_counted` | `copy_bidirectional` | 比值 |
-|---|---|---|---|
-| 1（2026-12-03，Windows 11，release） | 1850 MiB/s | 1436 MiB/s | 128.9% |
-| 2 | 1893 MiB/s | 1457 MiB/s | 129.9% |
-| 3 | 1641 MiB/s | 1412 MiB/s | 116.2% |
+**「带会话」对「不带会话」是同一个函数、同一个 16 KiB 缓冲，只差计数，所以它单独量出计数的开销**；`copy_bidirectional` 默认缓冲是 8 KiB，对它的比值含缓冲大小的差别，只作设计 §10.3 要求的对照。两个比值都要求不低于 95%。
 
-结果：通过。计数版反而更快，因为它按 16 KiB 块复制，`copy_bidirectional` 默认是 8 KiB；所以这道门槛测的是「计数没有拖慢」，不是计数本身免费。
+| 次数（2026-12-03，Windows 11，release） | 带会话 | 不带会话 | `copy_bidirectional` | 只差计数 | 对 `copy_bidirectional` |
+|---|---|---|---|---|---|
+| 1 | 1826 MiB/s | 1743 MiB/s | 1422 MiB/s | 104.7% | 128.4% |
+| 2 | 1736 MiB/s | 1549 MiB/s | 1368 MiB/s | 112.1% | 126.9% |
+| 3 | 1733 MiB/s | 1714 MiB/s | 1341 MiB/s | 101.1% | 129.3% |
+
+结果：通过。计数本身没有可测出的开销（比值在 101%～112%，是噪声，不是计数更快）。
 
 ## 2. 真机性能（设计 §10.3）
 

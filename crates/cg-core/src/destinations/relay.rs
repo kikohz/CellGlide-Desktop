@@ -315,9 +315,10 @@ mod tests {
     /// Manual benchmark (design §10.3), run by hand and not in CI:
     /// `cargo test --release -p cg-core -- --ignored relay_throughput --nocapture`.
     /// 32 concurrent connections each send `PER_CONNECTION` bytes through the relay to the
-    /// fake phone's SOCKS echo and read them back; once with `copy_counted` (recording into
-    /// a session) and once with `copy_bidirectional`, alternating over `ROUNDS` rounds.
-    /// The counted relay must reach 95% of the plain relay's throughput.
+    /// fake phone's SOCKS echo and read them back through `copy_counted` (recording into
+    /// a session), `copy_counted` without one (same buffers: the pair that isolates counting)
+    /// and `copy_bidirectional`, in an order rotated over `ROUNDS` rounds.
+    /// Counted must reach 95% of both others.
     #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
     #[ignore = "benchmark, run by hand"]
     async fn relay_throughput() {
@@ -326,7 +327,7 @@ mod tests {
 
         const CONNECTIONS: usize = 32;
         const PER_CONNECTION: u64 = 64 * 1024 * 1024;
-        const ROUNDS: usize = 2;
+        const ROUNDS: usize = 3;
 
         async fn phone_connection(socks: SocketAddr) -> TcpStream {
             let mut s = TcpStream::connect(socks).await.unwrap();
@@ -343,8 +344,17 @@ mod tests {
             s
         }
 
-        /// Seconds for all connections to move `bytes` each way; `counted` picks the relay.
-        async fn run(socks: SocketAddr, counted: bool, bytes: u64) -> f64 {
+        /// Which relay a run uses. `Counted` and `Uncounted` are the same function and buffer
+        /// size, so only the counting differs; `Plain` is tokio's `copy_bidirectional`.
+        #[derive(Clone, Copy)]
+        enum Mode {
+            Counted,
+            Uncounted,
+            Plain,
+        }
+
+        /// Seconds for all connections to move `bytes` each way through the `mode` relay.
+        async fn run(socks: SocketAddr, mode: Mode, bytes: u64) -> f64 {
             let session = SessionMap::new(1);
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let local = listener.local_addr().unwrap();
@@ -357,14 +367,22 @@ mod tests {
                     let session = session.clone();
                     tasks.push(tokio::spawn(async move {
                         let mut peer = phone_connection(socks).await;
-                        if counted {
-                            copy_counted(&mut client, &mut peer, target, Some(&session))
-                                .await
-                                .unwrap();
-                        } else {
-                            tokio::io::copy_bidirectional(&mut client, &mut peer)
-                                .await
-                                .unwrap();
+                        match mode {
+                            Mode::Counted => {
+                                copy_counted(&mut client, &mut peer, target, Some(&session))
+                                    .await
+                                    .unwrap();
+                            }
+                            Mode::Uncounted => {
+                                copy_counted(&mut client, &mut peer, target, None)
+                                    .await
+                                    .unwrap();
+                            }
+                            Mode::Plain => {
+                                tokio::io::copy_bidirectional(&mut client, &mut peer)
+                                    .await
+                                    .unwrap();
+                            }
                         }
                     }));
                 }
@@ -413,34 +431,41 @@ mod tests {
         let _phone = FakePhone::start(&mux, FakePhoneOptions::default()).await;
         let socks = mux.routes()[&cg_protocol::phone::port::SOCKS];
 
-        // Warm up both paths.
-        run(socks, true, 4 * 1024 * 1024).await;
-        run(socks, false, 4 * 1024 * 1024).await;
+        // Warm up all three paths.
+        for mode in [Mode::Counted, Mode::Uncounted, Mode::Plain] {
+            run(socks, mode, 4 * 1024 * 1024).await;
+        }
 
-        let (mut counted_s, mut plain_s) = (0.0, 0.0);
+        // Rotate the order each round so no leg always gets the cooler machine.
+        let mut seconds = [0.0f64; 3];
         for round in 0..ROUNDS {
-            // Alternate which goes first so neither always gets the cooler machine.
-            if round % 2 == 0 {
-                counted_s += run(socks, true, PER_CONNECTION).await;
-                plain_s += run(socks, false, PER_CONNECTION).await;
-            } else {
-                plain_s += run(socks, false, PER_CONNECTION).await;
-                counted_s += run(socks, true, PER_CONNECTION).await;
+            for leg in 0..3 {
+                let mode = [Mode::Counted, Mode::Uncounted, Mode::Plain][(round + leg) % 3];
+                let index = mode as usize;
+                seconds[index] += run(socks, mode, PER_CONNECTION).await;
             }
         }
         // Up and down each carry `PER_CONNECTION` per connection.
         let total_mib = (ROUNDS * CONNECTIONS) as f64 * (PER_CONNECTION * 2) as f64 / 1048576.0;
-        let counted = total_mib / counted_s;
-        let plain = total_mib / plain_s;
-        let ratio = counted / plain;
+        let [counted, uncounted, plain] = seconds.map(|s| total_mib / s);
+        let counting = counted / uncounted;
+        let overall = counted / plain;
         println!(
-            "relay_throughput: counted {counted:.0} MiB/s, copy_bidirectional {plain:.0} MiB/s, ratio {:.1}%",
-            ratio * 100.0
+            "relay_throughput: copy_counted(Some) {counted:.0} MiB/s, copy_counted(None) \
+             {uncounted:.0} MiB/s, copy_bidirectional {plain:.0} MiB/s; counting alone \
+             {:.1}%, counted vs copy_bidirectional {:.1}%",
+            counting * 100.0,
+            overall * 100.0
         );
         assert!(
-            ratio >= 0.95,
+            counting >= 0.95,
+            "counting costs too much: {:.1}% of the same relay without a session",
+            counting * 100.0
+        );
+        assert!(
+            overall >= 0.95,
             "counted copy at {:.1}% of copy_bidirectional",
-            ratio * 100.0
+            overall * 100.0
         );
     }
 }
