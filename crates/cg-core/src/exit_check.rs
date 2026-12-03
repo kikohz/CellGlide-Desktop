@@ -1,7 +1,8 @@
 //! The full check's way-out probe: a real HTTPS request through the phone, as the Mac
 //! runs `curl --proxy socks5h://…` against Cloudflare's trace page. And the health
-//! monitor's tunnel probe: a plain request that goes the way the computer's own traffic
-//! goes (the TUN device, hev, the phone), as the Mac's `HealthProbes.tunnel()`.
+//! monitor's tunnel probe: a request without a proxy that goes the way the computer's own
+//! traffic goes (the TUN device, the forwarding engine, the phone), as the Mac's
+//! `HealthProbes.tunnel()`, but over HTTPS (see [`CaptiveProbe`]).
 
 use crate::forwarder::read_address;
 use crate::resolver::BoxFuture;
@@ -10,7 +11,7 @@ use cg_protocol::socks::connect_domain_request;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
@@ -175,12 +176,19 @@ pub trait TunnelProbe: Send + Sync + 'static {
     }
 }
 
-/// `GET http://captive.apple.com/hotspot-detect.html` without a proxy: 200 and `Success` in
-/// the first 1024 bytes of the body. Redirects (a captive portal) are not followed and fail.
+/// `GET https://captive.apple.com/hotspot-detect.html` without a proxy: 200 and `Success` in
+/// the first 1024 bytes of the body. Redirects (a captive portal) are not followed and fail, and
+/// so does a portal's interception, whose certificate does not verify.
+///
+/// HTTPS, not the Mac's plain HTTP: with iCloud Private Relay on and the iPhone on Wi-Fi, the
+/// phone's IPv4 connections to port 80 are cut after a few seconds while 443 and IPv6 work (seen
+/// on the 1.2.0 device check), and a plain probe then reported the tunnel down.
 pub struct CaptiveProbe {
     host: String,
     port: u16,
     path: String,
+    /// None for a plain HTTP probe (tests only).
+    tls: Option<TlsConnector>,
     /// Only for a bare `check()`, which is `check_within(timeout)`. The controller always calls
     /// `check_within(HealthWatchTiming.tunnel_timeout)`, so the configured tier decides.
     timeout: Duration,
@@ -193,26 +201,63 @@ const CAPTIVE_BODY: usize = 1024;
 const CAPTIVE_READ_LIMIT: usize = 16 * 1024;
 
 impl CaptiveProbe {
+    /// A plain HTTP probe.
     pub fn new(host: &str, port: u16, path: &str, timeout: Duration) -> CaptiveProbe {
         CaptiveProbe {
             host: host.into(),
             port,
             path: path.into(),
+            tls: None,
             timeout,
         }
     }
 
+    /// An HTTPS probe that trusts `roots`.
+    fn https(
+        host: &str,
+        port: u16,
+        path: &str,
+        timeout: Duration,
+        roots: RootCertStore,
+    ) -> CaptiveProbe {
+        let config = crate::tls::client_builder(crate::tls::provider())
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        CaptiveProbe {
+            tls: Some(TlsConnector::from(Arc::new(config))),
+            ..CaptiveProbe::new(host, port, path, timeout)
+        }
+    }
+
     pub fn apple() -> CaptiveProbe {
-        CaptiveProbe::new(
+        let roots = RootCertStore {
+            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+        };
+        CaptiveProbe::https(
             "captive.apple.com",
-            80,
+            443,
             "/hotspot-detect.html",
             CAPTIVE_TIMEOUT,
+            roots,
         )
     }
 
     async fn run(&self) -> std::io::Result<bool> {
-        let mut stream = TcpStream::connect((self.host.as_str(), self.port)).await?;
+        let tcp = TcpStream::connect((self.host.as_str(), self.port)).await?;
+        match &self.tls {
+            None => self.exchange(tcp).await,
+            Some(tls) => {
+                let name = ServerName::try_from(self.host.clone())
+                    .map_err(|_| std::io::Error::other("bad probe host"))?;
+                self.exchange(tls.connect(name, tcp).await?).await
+            }
+        }
+    }
+
+    async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
+        &self,
+        mut stream: S,
+    ) -> std::io::Result<bool> {
         // HTTP/1.0: no chunked body to unwrap before looking for the word.
         let request = format!(
             "GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: {}\r\nConnection: close\r\n\r\n",
@@ -224,7 +269,12 @@ impl CaptiveProbe {
         let mut response = Vec::new();
         let mut chunk = [0u8; 2048];
         loop {
-            let n = stream.read(&mut chunk).await?;
+            let n = match stream.read(&mut chunk).await {
+                Ok(n) => n,
+                // A server that closes without TLS close_notify: what came is the answer.
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => 0,
+                Err(e) => return Err(e),
+            };
             if n == 0 {
                 break;
             }
@@ -548,6 +598,92 @@ mod tests {
             assert_eq!(Plain(false).check_ip(1).await, (false, None));
         }
 
+        /// A one-shot TLS server (as `localhost`) that answers any request with `response`,
+        /// then closes, with or without TLS close_notify; and its port.
+        async fn tls_once(response: Vec<u8>, close_notify: bool) -> u16 {
+            let config = rustls::ServerConfig::builder_with_provider(crate::tls::provider())
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![cert()],
+                    PrivateKeyDer::from_pem_slice(KEY.as_bytes()).unwrap(),
+                )
+                .unwrap();
+            let acceptor = TlsAcceptor::from(Arc::new(config));
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            tokio::spawn(async move {
+                let (client, _) = listener.accept().await.unwrap();
+                let Ok(mut tls) = acceptor.accept(client).await else {
+                    return;
+                };
+                let mut request = vec![0u8; 1024];
+                let _ = tls.read(&mut request).await;
+                let _ = tls.write_all(&response).await;
+                let _ = tls.flush().await;
+                if close_notify {
+                    let _ = tls.shutdown().await;
+                } else {
+                    // Drop the TCP stream under the TLS session: no close_notify.
+                    let (tcp, _) = tls.into_inner();
+                    drop(tcp);
+                }
+            });
+            port
+        }
+
+        fn captive_https(port: u16, roots: RootCertStore) -> CaptiveProbe {
+            CaptiveProbe::https(
+                "localhost",
+                port,
+                "/hotspot-detect.html",
+                Duration::from_secs(3),
+                roots,
+            )
+        }
+
+        fn trusted() -> RootCertStore {
+            let mut roots = RootCertStore::empty();
+            roots.add(cert()).unwrap();
+            roots
+        }
+
+        #[tokio::test]
+        async fn captive_https_probe_wants_200_and_success() {
+            let ok = format!("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n{SUCCESS}");
+            let port = tls_once(ok.clone().into_bytes(), true).await;
+            assert!(captive_https(port, trusted()).check().await);
+            // Closed without close_notify after the whole answer: still good.
+            let port = tls_once(ok.clone().into_bytes(), false).await;
+            assert!(captive_https(port, trusted()).check().await);
+            // A portal's redirect is not followed.
+            let redirect = b"HTTP/1.1 302 Found\r\nLocation: http://portal.example/\r\n\r\nSuccess";
+            let port = tls_once(redirect.to_vec(), true).await;
+            assert!(!captive_https(port, trusted()).check().await);
+        }
+
+        /// A portal that intercepts the connection cannot show a certificate the probe trusts.
+        #[tokio::test]
+        async fn captive_https_probe_fails_on_an_untrusted_certificate() {
+            let ok = format!("HTTP/1.0 200 OK\r\n\r\n{SUCCESS}");
+            let port = tls_once(ok.into_bytes(), true).await;
+            let public = RootCertStore {
+                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+            };
+            assert!(!captive_https(port, public).check().await);
+        }
+
+        #[test]
+        fn the_apple_probe_is_https() {
+            let probe = CaptiveProbe::apple();
+            assert_eq!(
+                (probe.host.as_str(), probe.port, probe.path.as_str()),
+                ("captive.apple.com", 443, "/hotspot-detect.html")
+            );
+            assert!(probe.tls.is_some());
+        }
+
         #[tokio::test]
         async fn non_200_is_false() {
             let (probe, port) = trace_server(reply("403 Forbidden", TRACE)).await;
@@ -557,6 +693,13 @@ mod tests {
             let (probe, port) = trace_server(reply("200 OK", TRACE)).await;
             assert!(probe.check(port).await);
         }
+    }
+
+    /// Needs internet access: run with `cargo test -p cg-core exit_check -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn the_apple_probe_reaches_captive_apple_com() {
+        assert!(CaptiveProbe::apple().check().await);
     }
 
     /// Needs internet access: run with `cargo test -p cg-core exit_check -- --ignored`.
