@@ -311,4 +311,136 @@ mod tests {
         assert!(!stream.feed(&vec![0xff; DNS_PARSE_LIMIT], &session));
         assert!(stream.pending.len() <= DNS_PARSE_LIMIT);
     }
+
+    /// Manual benchmark (design §10.3), run by hand and not in CI:
+    /// `cargo test --release -p cg-core -- --ignored relay_throughput --nocapture`.
+    /// 32 concurrent connections each send `PER_CONNECTION` bytes through the relay to the
+    /// fake phone's SOCKS echo and read them back; once with `copy_counted` (recording into
+    /// a session) and once with `copy_bidirectional`, alternating over `ROUNDS` rounds.
+    /// The counted relay must reach 95% of the plain relay's throughput.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    #[ignore = "benchmark, run by hand"]
+    async fn relay_throughput() {
+        use crate::testing::{FakeMux, FakePhone, FakePhoneOptions};
+        use tokio::net::{TcpListener, TcpStream};
+
+        const CONNECTIONS: usize = 32;
+        const PER_CONNECTION: u64 = 64 * 1024 * 1024;
+        const ROUNDS: usize = 2;
+
+        async fn phone_connection(socks: SocketAddr) -> TcpStream {
+            let mut s = TcpStream::connect(socks).await.unwrap();
+            s.set_nodelay(true).unwrap();
+            s.write_all(&[5, 1, 0]).await.unwrap();
+            let mut method = [0u8; 2];
+            s.read_exact(&mut method).await.unwrap();
+            s.write_all(&[5, 1, 0, 1, 192, 0, 2, 1, 1, 187])
+                .await
+                .unwrap();
+            let mut reply = [0u8; 10];
+            s.read_exact(&mut reply).await.unwrap();
+            assert_eq!(reply[1], 0);
+            s
+        }
+
+        /// Seconds for all connections to move `bytes` each way; `counted` picks the relay.
+        async fn run(socks: SocketAddr, counted: bool, bytes: u64) -> f64 {
+            let session = SessionMap::new(1);
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let local = listener.local_addr().unwrap();
+            let target: SocketAddr = "192.0.2.1:443".parse().unwrap();
+            let relays = tokio::spawn(async move {
+                let mut tasks = Vec::new();
+                for _ in 0..CONNECTIONS {
+                    let (mut client, _) = listener.accept().await.unwrap();
+                    client.set_nodelay(true).unwrap();
+                    let session = session.clone();
+                    tasks.push(tokio::spawn(async move {
+                        let mut peer = phone_connection(socks).await;
+                        if counted {
+                            copy_counted(&mut client, &mut peer, target, Some(&session))
+                                .await
+                                .unwrap();
+                        } else {
+                            tokio::io::copy_bidirectional(&mut client, &mut peer)
+                                .await
+                                .unwrap();
+                        }
+                    }));
+                }
+                for task in tasks {
+                    task.await.unwrap();
+                }
+            });
+            let started = Instant::now();
+            let mut apps = Vec::new();
+            for _ in 0..CONNECTIONS {
+                apps.push(tokio::spawn(async move {
+                    let app = TcpStream::connect(local).await.unwrap();
+                    app.set_nodelay(true).unwrap();
+                    let (mut r, mut w) = app.into_split();
+                    let writer = tokio::spawn(async move {
+                        let chunk = vec![0x5au8; 64 * 1024];
+                        let mut left = bytes;
+                        while left > 0 {
+                            let n = left.min(chunk.len() as u64) as usize;
+                            w.write_all(&chunk[..n]).await.unwrap();
+                            left -= n as u64;
+                        }
+                        w.shutdown().await.unwrap();
+                    });
+                    let mut buf = vec![0u8; 64 * 1024];
+                    let mut got = 0u64;
+                    loop {
+                        let n = r.read(&mut buf).await.unwrap();
+                        if n == 0 {
+                            break;
+                        }
+                        got += n as u64;
+                    }
+                    writer.await.unwrap();
+                    assert_eq!(got, bytes);
+                }));
+            }
+            for app in apps {
+                app.await.unwrap();
+            }
+            relays.await.unwrap();
+            started.elapsed().as_secs_f64()
+        }
+
+        let mux = FakeMux::start().await;
+        let _phone = FakePhone::start(&mux, FakePhoneOptions::default()).await;
+        let socks = mux.routes()[&cg_protocol::phone::port::SOCKS];
+
+        // Warm up both paths.
+        run(socks, true, 4 * 1024 * 1024).await;
+        run(socks, false, 4 * 1024 * 1024).await;
+
+        let (mut counted_s, mut plain_s) = (0.0, 0.0);
+        for round in 0..ROUNDS {
+            // Alternate which goes first so neither always gets the cooler machine.
+            if round % 2 == 0 {
+                counted_s += run(socks, true, PER_CONNECTION).await;
+                plain_s += run(socks, false, PER_CONNECTION).await;
+            } else {
+                plain_s += run(socks, false, PER_CONNECTION).await;
+                counted_s += run(socks, true, PER_CONNECTION).await;
+            }
+        }
+        // Up and down each carry `PER_CONNECTION` per connection.
+        let total_mib = (ROUNDS * CONNECTIONS) as f64 * (PER_CONNECTION * 2) as f64 / 1048576.0;
+        let counted = total_mib / counted_s;
+        let plain = total_mib / plain_s;
+        let ratio = counted / plain;
+        println!(
+            "relay_throughput: counted {counted:.0} MiB/s, copy_bidirectional {plain:.0} MiB/s, ratio {:.1}%",
+            ratio * 100.0
+        );
+        assert!(
+            ratio >= 0.95,
+            "counted copy at {:.1}% of copy_bidirectional",
+            ratio * 100.0
+        );
+    }
 }
