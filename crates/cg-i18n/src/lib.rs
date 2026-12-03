@@ -612,6 +612,7 @@ pub const KEYS: &[&str] = &[
     "map.not_connected",
     "map.no_access",
     "map.credit",
+    "map.webview_missing",
 ];
 
 #[cfg(test)]

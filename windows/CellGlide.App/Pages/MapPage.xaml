@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The destination map, after the Mac's MapPage: the globe (WebView2, Assets\Map\globe.html) with its
+     legend; beside it (below it when narrow) the exits, the services moving data and DB-IP's credit.
+     Every text is the DLL's; the code lays the page out by width and fills the exits and notes. -->
+<Page
+    x:Class="CellGlide.App.Pages.MapPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:h="using:CellGlide.App.Shell"
+    xmlns:p="using:CellGlide.App.Pages"
+    xmlns:vm="using:CellGlide.Core.ViewModels">
+
+    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto">
+        <Grid x:Name="Body" Padding="24" ColumnSpacing="24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="TopRow" Height="*" />
+                <RowDefinition x:Name="BottomRow" Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- The globe and its legend. -->
+            <StackPanel x:Name="GlobeBlock" Spacing="10" VerticalAlignment="Top">
+                <Grid x:Name="GlobeHost" Width="300" Height="300" AutomationProperties.AccessibilityView="Raw">
+                    <TextBlock x:Name="Missing" Visibility="Collapsed" FontSize="13" TextWrapping="Wrap" TextAlignment="Center"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                    <Rectangle Width="16" Height="2" RadiusX="1" RadiusY="1" VerticalAlignment="Center"
+                               Fill="{ThemeResource ToneBlueBrush}" AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock Text="iPhone" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </StackPanel>
+
+            <!-- Exits, then the services (or the message in their place), then the credit. -->
+            <Grid x:Name="Details" Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid>
+                    <StackPanel Spacing="7" Padding="8,2,8,12">
+                        <TextBlock x:Name="ExitsTitle" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.HeadingLevel="Level2" />
+                        <StackPanel x:Name="ExitRows" Spacing="7" />
+                        <Border x:Name="NotesCard" CornerRadius="8" Padding="10,8,10,8" Margin="0,4,0,0" Visibility="Collapsed"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                            <StackPanel Spacing="2">
+                                <TextBlock x:Name="NoteTitle" FontSize="13" FontWeight="Medium" TextWrapping="Wrap" />
+                                <TextBlock x:Name="NoteDetail" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <Rectangle Height="1" VerticalAlignment="Bottom" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                </Grid>
+
+                <Grid x:Name="ServicesHeader" Grid.Row="1" Padding="8,12,8,6" Visibility="Collapsed">
+                    <TextBlock x:Name="ServicesTitle" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.HeadingLevel="Level2" />
+                    <TextBlock x:Name="ServicesCount" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
+
+                <ScrollViewer x:Name="ListScroller" Grid.Row="2" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                    <ItemsControl x:Name="RowList" ItemsSource="{x:Bind Map.Rows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:MapRowItem">
+                                <Grid Background="Transparent" PointerEntered="OnRowEntered" PointerExited="OnRowExited"
+                                      PointerCanceled="OnRowExited" PointerCaptureLost="OnRowExited">
+                                    <Border x:Name="Hover" CornerRadius="7" Opacity="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                    <Grid Padding="8,6,8,6" ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Width="28" Height="28" AutomationProperties.AccessibilityView="Raw">
+                                            <Ellipse Fill="{x:Bind p:MapPage.Badge(Color), Mode=OneWay}" />
+                                            <TextBlock Text="{x:Bind Monogram, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="White"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Grid>
+                                        <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{x:Bind Service, Mode=OneWay}" FontSize="13" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                            <TextBlock Text="{x:Bind Subtitle, Mode=OneWay}" FontSize="11" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                        <!-- Idle (every place, in grey): the total fainter, as the Mac's tertiary. -->
+                                        <TextBlock Grid.Column="2" Text="{x:Bind BytesText, Mode=OneWay}" FontSize="13" VerticalAlignment="Center"
+                                                   Visibility="{x:Bind h:Show.Visible(Active), Mode=OneWay}"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Grid.Column="2" Text="{x:Bind BytesText, Mode=OneWay}" FontSize="13" VerticalAlignment="Center"
+                                                   Visibility="{x:Bind p:MapPage.Unless(Active), Mode=OneWay}"
+                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                    </Grid>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <!-- Loading, failed, not connected, empty, no access: a sentence in the list's place. -->
+                <StackPanel x:Name="MessageBlock" Grid.Row="2" Spacing="8" Padding="20" MinHeight="160"
+                            HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                    <ProgressBar x:Name="Progress" Width="160" Maximum="1" Visibility="Collapsed" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="MessageText" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"
+                               HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock x:Name="DetailText" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="300"
+                               HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button x:Name="RetryButton" HorizontalAlignment="Center" Margin="0,4,0,0" Visibility="Collapsed" Click="OnRetryClick" />
+                </StackPanel>
+
+                <!-- DB-IP's licence (CC BY 4.0) asks for this credit wherever its data is shown. -->
+                <StackPanel Grid.Row="3">
+                    <Rectangle Height="1" Margin="0,0,0,10" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                    <HyperlinkButton x:Name="CreditLink" FontSize="11" Padding="8,0,8,0" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </ScrollViewer>
+</Page>

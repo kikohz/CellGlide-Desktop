@@ -41,6 +41,7 @@ public class MapViewModelTests
         Assert.True(row.Active);
         Assert.Equal("IP Geolocation by DB-IP", view.Credit);
         Assert.Equal("https://db-ip.com", view.CreditUrl);
+        Assert.Equal("The globe needs the Microsoft Edge WebView2 Runtime", view.WebviewMissing);
         Assert.Equal("phone", Assert.Single(view.Globe.Exits).Kind);
         Assert.Equal(2, view.Globe.Places.Count);
         Assert.Equal(312.625, view.Globe.Places[0].UploadRate);
@@ -110,6 +111,7 @@ public class MapViewModelTests
         Assert.Equal("Services", map.ServicesTitle);
         Assert.Equal("IP Geolocation by DB-IP", map.Credit);
         Assert.Equal("https://db-ip.com", map.CreditUrl);
+        Assert.Equal("The globe needs the Microsoft Edge WebView2 Runtime", map.WebviewMissing);
         Assert.Equal("California, US", Assert.Single(map.Exits).Location);
         Assert.Empty(map.Notes);
         core.Raise(Samples.Event("map_progress_idle.json"));

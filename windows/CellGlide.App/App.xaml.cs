@@ -66,6 +66,9 @@ public partial class App : Application
 
     public AboutViewModel About { get; private set; } = null!;
 
+    /// <summary>The destination map: frames only while its page is on screen.</summary>
+    public MapViewModel Map { get; private set; } = null!;
+
     /// <summary>The wireless connection: the overview, the panel, the settings page and the code dialog.</summary>
     public WirelessViewModel Wireless { get; private set; } = null!;
 
@@ -104,6 +107,7 @@ public partial class App : Application
         History = new HistoryViewModel(Hub);
         Diagnostics = new DiagnosticsViewModel(Hub);
         About = new AboutViewModel(Hub);
+        Map = new MapViewModel(Hub);
         Wireless = new WirelessViewModel(Hub);
         Autostart = new Autostart(new RegistryRunKey(), new RegistryStartupApproved(), Environment.ProcessPath!);
         _lifetime = new AppLifetime(Hub, core, Speed, Leak);

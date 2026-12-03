@@ -43,6 +43,8 @@ pub struct MapView {
     pub retry: Option<String>,
     pub credit: String,
     pub credit_url: String,
+    /// In the globe's place when the WebView2 runtime is missing.
+    pub webview_missing: String,
     pub globe: GlobeData,
 }
 
@@ -154,6 +156,7 @@ pub(crate) fn map(state: MapState<'_>, tz: &TimeZone) -> MapView {
         retry: None,
         credit: tr("map.credit", &[]),
         credit_url: CREDIT_URL.into(),
+        webview_missing: tr("map.webview_missing", &[]),
         globe: GlobeData::default(),
     };
     let message = |key| Some(tr(key, &[]));
@@ -562,6 +565,7 @@ pub(crate) mod tests {
             ("出口", "服务")
         );
         assert_eq!(v.retry.as_deref(), Some("重试"));
+        assert_eq!(v.webview_missing, "地球需要 Microsoft Edge WebView2 运行时");
         cg_i18n::set(Lang::En);
         let v = map(MapState::Failed, &TimeZone::UTC);
         assert_eq!(v.title, "Destination map");
@@ -569,6 +573,10 @@ pub(crate) mod tests {
         assert_eq!(
             (v.exits_title.as_str(), v.services_title.as_str()),
             ("Exits", "Services")
+        );
+        assert_eq!(
+            v.webview_missing,
+            "The globe needs the Microsoft Edge WebView2 Runtime"
         );
     }
 

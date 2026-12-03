@@ -64,10 +64,15 @@ System.Numerics.Tensors 9.0.0 MIT https://dot.net/
 #   Microsoft.Windows.SDK.NET.Ref 10.0.26100.57: Microsoft Software License Terms (Windows SDK); the Windows SDK projection (Microsoft.Windows.SDK.NET.dll) compiled into CellGlide.exe
 #   Microsoft.Windows.CsWinRT 2.2.0.48161: MIT; C#/WinRT runtime (WinRT.Runtime.dll from Microsoft.Windows.SDK.NET.Ref) compiled into CellGlide.exe
 #
+# Not a NuGet package: code or data in the app's own files, its license text a file of this
+# repository, so in nuget-notices.txt too:
+#   cobe 2.0.1: MIT; the destination map's globe: its shaders (Assets\Map\globe.js) are ported from COBE, and Assets\Map\globe-map.png is COBE's land map
+#
 # The full license texts and third-party notices of everything that ships, with the end-user terms
 # notice of the Windows App SDK terms (section 3.b.ii) first, are in nuget-notices.txt, which this
 # script also writes; the About page and THIRD-PARTY-LICENSES.txt show that file, not this one.
 # Where each section's texts come from (package files relative to the NuGet cache):
+#   cobe 2.0.1: license windows/CellGlide.App/Assets/Map/cobe-LICENSE.txt
 #   CommunityToolkit.Mvvm 8.4.2: license communitytoolkit.mvvm/8.4.2/License.md; notices communitytoolkit.mvvm/8.4.2/ThirdPartyNotices.txt
 #   H.GeneratedIcons.System.Drawing 2.4.1: license packaging/licenses/nuget-texts/H.GeneratedIcons.System.Drawing.txt
 #   H.NotifyIcon 2.4.1: license packaging/licenses/nuget-texts/H.NotifyIcon.txt

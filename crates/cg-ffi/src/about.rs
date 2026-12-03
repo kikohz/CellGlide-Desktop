@@ -108,6 +108,17 @@ mod tests {
         );
     }
 
+    /// The destination map's globe ports COBE (MIT): its license ships with the app's own files and
+    /// is in the About text (`scripts/check-nuget-licenses.ps1` `$Bundled`).
+    #[test]
+    fn the_globes_cobe_license_is_listed() {
+        let cobe = include_str!("../../../windows/CellGlide.App/Assets/Map/cobe-LICENSE.txt");
+        let text = licenses();
+        assert!(text.contains("\ncobe 2.0.1\nMIT\nhttps://github.com/shuding/cobe\n"));
+        assert!(text.contains(cobe.trim()));
+        assert!(text.contains("Copyright (c) 2021 Shu Ding"));
+    }
+
     #[test]
     fn has_word_matches_whole_words_only() {
         assert!(has_word("uses iced 0.13", "iced"));

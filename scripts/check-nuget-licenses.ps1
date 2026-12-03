@@ -16,7 +16,8 @@
 # third-party notices files if it has any ($NoticePatterns: NOTICE*, THIRD-PARTY-NOTICES* or
 # ThirdPartyNotices*, any case). nuget.txt records which files each section's texts came from.
 # The components are the lock file's packages that are not in $NotShipped, plus $Extra: what is
-# compiled into CellGlide.exe without being in the lock file. The license text is the license file
+# compiled into CellGlide.exe without being in the lock file, plus $Bundled: what the app's own
+# files carry without it being a NuGet package (its text is a repository file). The license text is the license file
 # the .nuspec declares, otherwise the package root's LICENSE* / License* files, otherwise
 # packaging/licenses/nuget-texts/<id>.txt (taken from the package's upstream repository at the
 # commit its .nuspec names; line 1 says where from). If none exists the script fails. A text (or a
@@ -122,6 +123,12 @@ $Extra = [ordered]@{
     'Microsoft.NETCore.App.Runtime.NativeAOT.win-x64'   = @{ Source = 'download'; Note = 'the .NET runtime and libraries Native AOT compiles into CellGlide.exe (win-x64)' }
     'Microsoft.Windows.SDK.NET.Ref'                     = @{ Source = 'download'; Declared = 'licenseUrl https://aka.ms/WinSDKLicenseURL'; License = 'Microsoft Software License Terms (Windows SDK)'; Note = 'the Windows SDK projection (Microsoft.Windows.SDK.NET.dll) compiled into CellGlide.exe' }
     'Microsoft.Windows.CsWinRT'                         = @{ Source = 'winrt'; Version = '2.2.0.48161'; License = 'MIT'; ProjectUrl = 'https://github.com/microsoft/CsWinRT'; Note = 'C#/WinRT runtime (WinRT.Runtime.dll from Microsoft.Windows.SDK.NET.Ref) compiled into CellGlide.exe' }
+}
+
+# Shipped in the app's own files without being a NuGet package; the license text is the repository
+# file Text (relative to the repository root), which ships next to what it covers.
+$Bundled = [ordered]@{
+    'cobe' = @{ Version = '2.0.1'; License = 'MIT'; ProjectUrl = 'https://github.com/shuding/cobe'; Text = 'windows\CellGlide.App\Assets\Map\cobe-LICENSE.txt'; Note = 'the destination map''s globe: its shaders (Assets\Map\globe.js) are ported from COBE, and Assets\Map\globe-map.png is COBE''s land map' }
 }
 
 $Rule = '=' * 80
@@ -295,6 +302,7 @@ foreach ($key in $keys) {
 }
 
 $extraNotes = New-Object System.Collections.Generic.List[string]
+$bundledNotes = New-Object System.Collections.Generic.List[string]
 if (-not $NoExtra) {
     $download = @{}
     if (-not (Test-Path $assetsPath)) {
@@ -362,6 +370,15 @@ if (-not $NoExtra) {
             $extraNotes.Add("#   $id ${version}: $($entry.License); $($entry.Note)")
         }
     }
+    foreach ($id in $Bundled.Keys) {
+        $entry = $Bundled[$id]
+        if (-not (Test-Path -LiteralPath (Join-Path $root $entry.Text))) {
+            $problems.Add("${id}: $($entry.Text) not found")
+            continue
+        }
+        $components.Add(@{ Id = $id; Version = $entry.Version; License = $entry.License; ProjectUrl = $entry.ProjectUrl; Doc = $null; PackageDir = ''; TextFile = $entry.Text })
+        $bundledNotes.Add("#   $id $($entry.Version): $($entry.License); $($entry.Note)")
+    }
 }
 
 # The sections of nuget-notices.txt, sorted by id like nuget.txt. Keyed by "id version": the same id
@@ -380,7 +397,11 @@ $seenText = @{}
 $seenNotices = @{}
 foreach ($k in $sectionKeys) {
     $c = $byKey[$k]
-    $found = Get-LicenseText $c.Id $c.Doc $c.PackageDir
+    $found = if ($c.TextFile) {
+        @{ Text = (Read-Text (Join-Path $root $c.TextFile)); Sources = @($c.TextFile.Replace('\', '/')) }
+    } else {
+        Get-LicenseText $c.Id $c.Doc $c.PackageDir
+    }
     if (-not $found) {
         $problems.Add("$($c.Id) $($c.Version): no license text (no license file in the package and no packaging/licenses/nuget-texts/$($c.Id).txt; take it from the package's upstream repository at the commit its .nuspec names)")
         continue
@@ -456,6 +477,10 @@ if (-not $NoExtra) {
     $out.Add('# Compiled into CellGlide.exe without being in the lock file (found through')
     $out.Add('# windows/CellGlide.App/obj/project.assets.json), so in nuget-notices.txt too:')
     foreach ($n in $extraNotes) { $out.Add($n) }
+    $out.Add('#')
+    $out.Add('# Not a NuGet package: code or data in the app''s own files, its license text a file of this')
+    $out.Add('# repository, so in nuget-notices.txt too:')
+    foreach ($n in $bundledNotes) { $out.Add($n) }
 }
 $out.Add('#')
 $out.Add('# The full license texts and third-party notices of everything that ships, with the end-user terms')

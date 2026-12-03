@@ -23,6 +23,7 @@ public sealed class MapViewModel : CoreViewModel
     string? _retry;
     string _credit = "";
     string _creditUrl = "";
+    string _webviewMissing = "";
 
     public MapViewModel(EventHub hub)
         : base(hub)
@@ -110,6 +111,13 @@ public sealed class MapViewModel : CoreViewModel
         private set => SetProperty(ref _creditUrl, value);
     }
 
+    /// <summary>What stands in the globe's place when the WebView2 runtime is missing (empty before the first frame).</summary>
+    public string WebviewMissing
+    {
+        get => _webviewMissing;
+        private set => SetProperty(ref _webviewMissing, value);
+    }
+
     /// <summary>The places, in the frame's order; an item keeps its identity while its id is in the frames.</summary>
     public ObservableCollection<MapRowItem> Rows { get; } = [];
 
@@ -145,6 +153,7 @@ public sealed class MapViewModel : CoreViewModel
         Retry = view.Retry;
         Credit = view.Credit;
         CreditUrl = view.CreditUrl;
+        WebviewMissing = view.WebviewMissing;
         // A Loading frame with no places (the first one, even with a database on disk) leaves the list as it is.
         if (view.Phase != MapPhase.Loading || view.Rows.Count > 0)
         {

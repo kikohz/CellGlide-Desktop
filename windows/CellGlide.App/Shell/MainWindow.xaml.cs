@@ -140,6 +140,7 @@ public sealed partial class MainWindow : Window
         Section.History => new HistoryPage(App.Current.History, this),
         Section.Diagnostics => new DiagnosticsPage(App.Current.Diagnostics),
         Section.Settings => new SettingsPage(App.Current.Settings, App.Current.Wireless, _shell, App.Current.Autostart, this, Open),
+        Section.Map => new MapPage(App.Current.Map, this),
         _ => new AboutPage(App.Current.About),
     };
 

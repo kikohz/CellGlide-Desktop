@@ -319,7 +319,8 @@ public enum MapPhase
 /// <summary>
 /// The destination map page. <c>Progress</c> only while <c>Loading</c>; <c>Rows</c> are the moving places when
 /// <c>Live</c> and every place (grey) when <c>Idle</c>; <c>Message</c> stands in the list's place otherwise.
-/// <c>Globe</c> is handed to the globe as it is.
+/// <c>Globe</c> is handed to the globe as it is; <c>WebviewMissing</c> stands in the globe's place when the
+/// WebView2 runtime is missing.
 /// </summary>
 public sealed record MapView(
     MapPhase Phase,
@@ -336,6 +337,7 @@ public sealed record MapView(
     string? Retry,
     string Credit,
     string CreditUrl,
+    string WebviewMissing,
     GlobeData Globe);
 
 /// <summary><c>Location</c> is null until known (shown as a dash).</summary>

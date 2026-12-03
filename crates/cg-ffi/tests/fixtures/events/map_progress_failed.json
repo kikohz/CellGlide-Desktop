@@ -20,6 +20,7 @@
     "retry": "Try Again",
     "credit": "IP Geolocation by DB-IP",
     "credit_url": "https://db-ip.com",
+    "webview_missing": "The globe needs the Microsoft Edge WebView2 Runtime",
     "globe": {
       "exits": [],
       "places": []

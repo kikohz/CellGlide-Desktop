@@ -561,3 +561,5 @@ map:
   not_connected: "Connect your iPhone, and the websites and apps reached through it will appear here"
   no_access: "Only an administrator or the user currently using this computer can see the destination map"
   credit: "IP Geolocation by DB-IP"
+  # In the globe's place when WebView2 is missing.
+  webview_missing: "The globe needs the Microsoft Edge WebView2 Runtime"

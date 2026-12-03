@@ -561,3 +561,5 @@ map:
   not_connected: "连接 iPhone 后，这里会显示经 iPhone 访问的网站和 App"
   no_access: "只有管理员或当前正在使用这台电脑的用户才能查看访问地图"
   credit: "IP Geolocation by DB-IP"
+  # WebView2 不可用时，代替地球显示。
+  webview_missing: "地球需要 Microsoft Edge WebView2 运行时"
