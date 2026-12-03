@@ -15,6 +15,7 @@ cg-ipc = { path = "crates/cg-ipc" }
 cg-core = { path = "crates/cg-core" }
 cg-platform = { path = "crates/cg-platform" }
 cg-i18n = { path = "crates/cg-i18n" }
+cg-map = { path = "crates/cg-map" }
 cg-diag = { path = "crates/cg-diag" }
 cg-tools = { path = "crates/cg-tools" }
 cg-ffi = { path = "crates/cg-ffi" }
