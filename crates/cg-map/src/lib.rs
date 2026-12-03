@@ -2,4 +2,6 @@
 //! Platform-independent and free of networking.
 
 pub mod catalog;
+pub mod geoip;
 pub mod site;
+pub mod store;
