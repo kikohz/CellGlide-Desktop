@@ -21,6 +21,7 @@ namespace CellGlide.Core.Models;
 [JsonDerivedType(typeof(ForgetPhoneRequest), "forget_phone")]
 [JsonDerivedType(typeof(RegenerateAccessPointRequest), "regenerate_access_point")]
 [JsonDerivedType(typeof(RepairPhoneRequest), "repair_phone")]
+[JsonDerivedType(typeof(DestinationsRequest), "destinations")]
 public abstract record Request;
 
 public sealed record HelloRequest : Request;
@@ -67,6 +68,19 @@ public sealed record RegenerateAccessPointRequest : Request;
 
 /// <summary>Pairs this paired iPhone by code again, replacing its pairing once saved.</summary>
 public sealed record RepairPhoneRequest(string PeerId) : Request;
+
+/// <summary>What the current session sent where (full access only); the reply is <see cref="DestinationsValue"/>.</summary>
+public sealed record DestinationsRequest : Request;
+
+/// <summary>
+/// cg_ipc::DestinationsSnapshot: the current session's bytes per remote address. <c>Session</c> is the session's code
+/// (null without a session), <c>StartedAt</c> an RFC 3339 time kept as the service wrote it, <c>ExitIp</c> the address
+/// the phone's traffic leaves from. Memory only.
+/// </summary>
+public sealed record DestinationsSnapshot(ulong? Session, string? StartedAt, string? ExitIp, IReadOnlyList<DestinationTotal> Totals);
+
+/// <summary>cg_ipc::DestinationTotal: bytes to one address for one site (empty when unknown) over one way out (<c>"phone"</c>).</summary>
+public sealed record DestinationTotal(string Site, string Address, string Path, ulong Uploaded, ulong Downloaded);
 
 /// <summary>cg_ipc::PhoneChoice, tagged by "mode".</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "mode")]

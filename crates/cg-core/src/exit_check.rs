@@ -7,11 +7,13 @@ use crate::forwarder::read_address;
 use crate::resolver::BoxFuture;
 use crate::{CoreError, Result};
 use cg_protocol::socks::connect_domain_request;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
+use tokio_rustls::client::TlsStream;
 use tokio_rustls::rustls::RootCertStore;
 use tokio_rustls::rustls::pki_types::ServerName;
 
@@ -21,6 +23,11 @@ pub const TOTAL_TIMEOUT: Duration = Duration::from_secs(8);
 pub trait ExitProbe: Send + Sync + 'static {
     /// Whether the phone reaches the internet, through the SOCKS forwarder on `socks_port`.
     fn check(&self, socks_port: u16) -> BoxFuture<'_, bool>;
+
+    /// `check`, and the address the phone's traffic leaves from when the probe learns it.
+    fn check_ip(&self, socks_port: u16) -> BoxFuture<'_, (bool, Option<String>)> {
+        Box::pin(async move { (self.check(socks_port).await, None) })
+    }
 }
 
 pub struct HttpsProbe {
@@ -34,6 +41,10 @@ impl HttpsProbe {
         let roots = RootCertStore {
             roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
         };
+        HttpsProbe::with_roots(host, path, roots)
+    }
+
+    fn with_roots(host: &str, path: &str, roots: RootCertStore) -> HttpsProbe {
         let config = crate::tls::client_builder(crate::tls::provider())
             .with_root_certificates(roots)
             .with_no_client_auth();
@@ -66,12 +77,13 @@ impl HttpsProbe {
         Ok((reply[1] == 0).then_some(stream))
     }
 
-    async fn run(&self, socks_port: u16) -> Result<bool> {
+    /// The request, up to its status line: the stream, to read the rest from, when it is 200.
+    async fn ask(&self, socks_port: u16) -> Result<Option<TlsStream<TcpStream>>> {
         let Some(tcp) = tokio::time::timeout(CONNECT_TIMEOUT, self.connect(socks_port))
             .await
             .map_err(|_| CoreError::Timeout)??
         else {
-            return Ok(false);
+            return Ok(None);
         };
         let name = ServerName::try_from(self.host.clone())
             .map_err(|_| CoreError::Tunnel("bad probe host".into()))?;
@@ -85,18 +97,70 @@ impl HttpsProbe {
         tls.write_all(request.as_bytes()).await?;
         let mut status = [0u8; 12];
         tls.read_exact(&mut status).await?;
-        Ok(status.starts_with(b"HTTP/1.1 200"))
+        Ok(status.starts_with(b"HTTP/1.1 200").then_some(tls))
     }
+
+    /// Whether the status is 200, then the `ip=` line of the trace among the next
+    /// [`EXIT_READ_LIMIT`] bytes, all within [`TOTAL_TIMEOUT`]. Once the status is in, a body
+    /// that is slow, cut short or without the line leaves the check good, without an address.
+    async fn run(&self, socks_port: u16) -> (bool, Option<String>) {
+        let deadline = tokio::time::Instant::now() + TOTAL_TIMEOUT;
+        let Ok(Ok(Some(mut tls))) = tokio::time::timeout_at(deadline, self.ask(socks_port)).await
+        else {
+            return (false, None);
+        };
+        let mut read = Vec::new();
+        let ended = tokio::time::timeout_at(deadline, read_trace(&mut tls, &mut read))
+            .await
+            .unwrap_or(false);
+        (true, trace_ip(&read, ended))
+    }
+}
+
+/// What is read after the status line, headers included: Cloudflare's whole answer is
+/// well under it.
+const EXIT_READ_LIMIT: usize = 4096;
+
+/// Reads into `read` until the stream ends (true), or until the limit, an error or a whole
+/// `ip=` line (false).
+async fn read_trace<S: AsyncRead + Unpin>(stream: &mut S, read: &mut Vec<u8>) -> bool {
+    let mut chunk = [0u8; 1024];
+    while read.len() < EXIT_READ_LIMIT {
+        let room = (EXIT_READ_LIMIT - read.len()).min(chunk.len());
+        match stream.read(&mut chunk[..room]).await {
+            Ok(0) => return true,
+            Ok(n) => read.extend_from_slice(&chunk[..n]),
+            Err(_) => return false,
+        }
+        if trace_ip(read, false).is_some() {
+            return false;
+        }
+    }
+    false
+}
+
+/// The address on the first `ip=` line, written the standard way. Unless the stream
+/// `ended`, a last line without its newline may be cut short, and is not looked at.
+fn trace_ip(read: &[u8], ended: bool) -> Option<String> {
+    let whole = if ended {
+        read
+    } else {
+        &read[..read.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1)]
+    };
+    whole.split(|&b| b == b'\n').find_map(|line| {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let value = std::str::from_utf8(line.strip_prefix(b"ip=")?).ok()?;
+        value.trim().parse::<IpAddr>().ok().map(|ip| ip.to_string())
+    })
 }
 
 impl ExitProbe for HttpsProbe {
     fn check(&self, socks_port: u16) -> BoxFuture<'_, bool> {
-        Box::pin(async move {
-            matches!(
-                tokio::time::timeout(TOTAL_TIMEOUT, self.run(socks_port)).await,
-                Ok(Ok(true))
-            )
-        })
+        Box::pin(async move { self.run(socks_port).await.0 })
+    }
+
+    fn check_ip(&self, socks_port: u16) -> BoxFuture<'_, (bool, Option<String>)> {
+        Box::pin(self.run(socks_port))
     }
 }
 
@@ -350,6 +414,149 @@ mod tests {
             crate::controller::HealthWatchTiming::default().tunnel_timeout,
             CaptiveProbe::apple().timeout
         );
+    }
+
+    mod trace {
+        use super::*;
+        use rustls::pki_types::pem::PemObject;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+        use tokio_rustls::TlsAcceptor;
+
+        const CERT: &str = include_str!("../../cg-diag/tests/fixtures/server-cert.pem");
+        // Throwaway test key generated for these tests only; it protects nothing.
+        const KEY: &str = include_str!("../../cg-diag/tests/fixtures/server-key.pem");
+
+        fn cert() -> CertificateDer<'static> {
+            CertificateDer::from_pem_slice(CERT.as_bytes()).unwrap()
+        }
+
+        /// A SOCKS5 server that takes one CONNECT and answers it itself over TLS (as
+        /// `localhost`) with `response`, then closes; and a probe that trusts it.
+        async fn trace_server(response: Vec<u8>) -> (HttpsProbe, u16) {
+            let config = rustls::ServerConfig::builder_with_provider(crate::tls::provider())
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![cert()],
+                    PrivateKeyDer::from_pem_slice(KEY.as_bytes()).unwrap(),
+                )
+                .unwrap();
+            let acceptor = TlsAcceptor::from(Arc::new(config));
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            tokio::spawn(async move {
+                let (mut client, _) = listener.accept().await.unwrap();
+                let mut greeting = [0u8; 3];
+                client.read_exact(&mut greeting).await.unwrap();
+                client.write_all(&[5, 0]).await.unwrap();
+                let mut head = [0u8; 5];
+                client.read_exact(&mut head).await.unwrap();
+                let mut rest = vec![0u8; head[4] as usize + 2];
+                client.read_exact(&mut rest).await.unwrap();
+                client
+                    .write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
+                    .await
+                    .unwrap();
+                let mut tls = acceptor.accept(client).await.unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = tls.read(&mut buf).await.unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buf[..n]);
+                }
+                let _ = tls.write_all(&response).await;
+                let _ = tls.shutdown().await;
+            });
+            let mut roots = RootCertStore::empty();
+            roots.add(cert()).unwrap();
+            (
+                HttpsProbe::with_roots("localhost", "/cdn-cgi/trace", roots),
+                port,
+            )
+        }
+
+        fn reply(status: &str, body: &str) -> Vec<u8> {
+            format!(
+                "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes()
+        }
+
+        const TRACE: &str = "fl=123f45\nh=www.cloudflare.com\nip=203.0.113.9\nts=1764633600.123\n\
+                             visit_scheme=https\nloc=CN\ntls=TLSv1.3\n";
+
+        #[tokio::test]
+        async fn trace_ip_is_parsed() {
+            let (probe, port) = trace_server(reply("200 OK", TRACE)).await;
+            assert_eq!(
+                probe.check_ip(port).await,
+                (true, Some("203.0.113.9".into()))
+            );
+        }
+
+        #[tokio::test]
+        async fn trace_ip_is_normalized_and_may_be_ipv6() {
+            let body = "h=www.cloudflare.com\nip=2001:DB8:0:0::1\r\nloc=CN\n";
+            let (probe, port) = trace_server(reply("200 OK", body)).await;
+            assert_eq!(
+                probe.check_ip(port).await,
+                (true, Some("2001:db8::1".into()))
+            );
+        }
+
+        #[tokio::test]
+        async fn trace_without_ip_keeps_result() {
+            let body = "fl=123f45\nh=www.cloudflare.com\nloc=CN\n";
+            let (probe, port) = trace_server(reply("200 OK", body)).await;
+            assert_eq!(probe.check_ip(port).await, (true, None));
+            // Not an address: no address.
+            let (probe, port) = trace_server(reply("200 OK", "ip=not-an-address\n")).await;
+            assert_eq!(probe.check_ip(port).await, (true, None));
+        }
+
+        #[tokio::test]
+        async fn oversized_body_is_cut_at_4k() {
+            let body = format!("pad={}\nip=203.0.113.9\n", "x".repeat(5000));
+            let (probe, port) = trace_server(reply("200 OK", &body)).await;
+            assert_eq!(probe.check_ip(port).await, (true, None));
+            // A line cut by the limit is not read as a shorter address.
+            let pad = 4096 - " OK\r\n".len() - "\r\n\r\n".len() - "ip=203.0.113.9".len();
+            let cut = format!(
+                "HTTP/1.1 200 OK\r\n{}\r\n\r\nip=203.0.113.95\n",
+                "x".repeat(pad)
+            );
+            let (probe, port) = trace_server(cut.into_bytes()).await;
+            assert_eq!(probe.check_ip(port).await, (true, None));
+        }
+
+        /// A probe that only answers `check` learns no address.
+        #[tokio::test]
+        async fn check_ip_defaults_to_check_without_an_address() {
+            struct Plain(bool);
+            impl ExitProbe for Plain {
+                fn check(&self, _socks_port: u16) -> BoxFuture<'_, bool> {
+                    let ok = self.0;
+                    Box::pin(async move { ok })
+                }
+            }
+            assert_eq!(Plain(true).check_ip(1).await, (true, None));
+            assert_eq!(Plain(false).check_ip(1).await, (false, None));
+        }
+
+        #[tokio::test]
+        async fn non_200_is_false() {
+            let (probe, port) = trace_server(reply("403 Forbidden", TRACE)).await;
+            assert_eq!(probe.check_ip(port).await, (false, None));
+            let (probe, port) = trace_server(reply("403 Forbidden", TRACE)).await;
+            assert!(!probe.check(port).await);
+            let (probe, port) = trace_server(reply("200 OK", TRACE)).await;
+            assert!(probe.check(port).await);
+        }
     }
 
     /// Needs internet access: run with `cargo test -p cg-core exit_check -- --ignored`.

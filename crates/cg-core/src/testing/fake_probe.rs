@@ -8,6 +8,8 @@ pub struct FakeProbe {
     ok: AtomicBool,
     calls: AtomicUsize,
     delay: Mutex<Duration>,
+    /// The exit address a good `check_ip` reports.
+    ip: Mutex<Option<String>>,
 }
 
 impl FakeProbe {
@@ -16,7 +18,13 @@ impl FakeProbe {
             ok: AtomicBool::new(true),
             calls: AtomicUsize::new(0),
             delay: Mutex::new(Duration::ZERO),
+            ip: Mutex::new(None),
         })
+    }
+
+    /// What a good `check_ip` reports from now on.
+    pub fn set_ip(&self, ip: Option<String>) {
+        *self.ip.lock().unwrap() = ip;
     }
 
     /// How long each check takes before answering, like a slow HTTPS probe.
@@ -45,6 +53,14 @@ impl ExitProbe for SharedProbe {
                 tokio::time::sleep(delay).await;
             }
             ok
+        })
+    }
+
+    fn check_ip(&self, socks_port: u16) -> BoxFuture<'_, (bool, Option<String>)> {
+        let ip = self.0.ip.lock().unwrap().clone();
+        Box::pin(async move {
+            let ok = self.check(socks_port).await;
+            (ok, ip.filter(|_| ok))
         })
     }
 }

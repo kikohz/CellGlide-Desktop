@@ -1,0 +1,31 @@
+{
+  "type": "reply",
+  "id": 13,
+  "result": {
+    "status": "ok",
+    "value": {
+      "kind": "destinations",
+      "snapshot": {
+        "session": 3,
+        "started_at": "2026-10-30T11:58:00Z",
+        "exit_ip": "203.0.113.9",
+        "totals": [
+          {
+            "site": "example.com",
+            "address": "192.0.2.10",
+            "path": "phone",
+            "uploaded": 1000,
+            "downloaded": 3000
+          },
+          {
+            "site": "",
+            "address": "2001:db8::1",
+            "path": "phone",
+            "uploaded": 20,
+            "downloaded": 0
+          }
+        ]
+      }
+    }
+  }
+}

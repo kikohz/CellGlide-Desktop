@@ -17,7 +17,8 @@ use cg_ipc::wireless::{
     PairedPhone, PairingMethod, WirelessFailure, WirelessInfo, WirelessPhaseView, WirelessStatus,
 };
 use cg_ipc::{
-    Check, CheckId, Contact, DiagRange, DnsMode, PhoneChoice, Reason, Request, StrictDns,
+    Check, CheckId, Contact, DestinationTotal, DestinationsSnapshot, DiagRange, DnsMode,
+    PhoneChoice, Reason, Request, StrictDns,
 };
 use cg_tools::ToolError;
 use cg_tools::dns_leak::{Report, judge};
@@ -145,6 +146,7 @@ pub fn command_samples() -> Vec<(&'static str, Command)> {
                 peer_id: WIRELESS_PEER.into(),
             }),
         ),
+        ("request_destinations", request(Request::Destinations)),
         ("toggle", Command::Toggle),
         (
             "speed_start",
@@ -255,7 +257,8 @@ pub fn command_samples() -> Vec<(&'static str, Command)> {
                     | Request::WirelessInfo
                     | Request::ForgetPhone { .. }
                     | Request::RegenerateAccessPoint
-                    | Request::RepairPhone { .. },
+                    | Request::RepairPhone { .. }
+                    | Request::Destinations,
             }
             | Command::Subscribe
             | Command::Toggle
@@ -413,6 +416,24 @@ pub fn event_samples() -> Vec<(&'static str, Event)> {
                 },
             ),
         ),
+        (
+            "reply_destinations",
+            reply(
+                13,
+                ReplyValue::Destinations {
+                    snapshot: destinations(),
+                },
+            ),
+        ),
+        (
+            "reply_destinations_no_session",
+            reply(
+                14,
+                ReplyValue::Destinations {
+                    snapshot: DestinationsSnapshot::default(),
+                },
+            ),
+        ),
         ("state_wireless_offered", state(wireless_offered())),
         (
             "state_wireless_waiting",
@@ -567,7 +588,8 @@ pub fn event_samples() -> Vec<(&'static str, Event)> {
                             | ReplyValue::Saved { .. }
                             | ReplyValue::Prefs { .. }
                             | ReplyValue::About { .. }
-                            | ReplyValue::Wireless { .. },
+                            | ReplyValue::Wireless { .. }
+                            | ReplyValue::Destinations { .. },
                     }
                     | ReplyResult::Err { .. },
                 ..
@@ -625,6 +647,31 @@ fn overview_with(snapshot: &cg_ipc::Snapshot, info: Option<&WirelessInfo>) -> vi
 
 /// The access point's password in the samples: plainly not a real one. Never in a state.
 pub(crate) const SAMPLE_PASSPHRASE: &str = "test-pass-0000";
+
+/// A session's destinations: one named site, one address without a name, the exit address.
+fn destinations() -> DestinationsSnapshot {
+    DestinationsSnapshot {
+        session: Some(3),
+        started_at: Some("2026-10-30T11:58:00Z".parse().expect("a timestamp")),
+        exit_ip: Some("203.0.113.9".into()),
+        totals: vec![
+            DestinationTotal {
+                site: "example.com".into(),
+                address: "192.0.2.10".into(),
+                path: "phone".into(),
+                uploaded: 1_000,
+                downloaded: 3_000,
+            },
+            DestinationTotal {
+                site: String::new(),
+                address: "2001:db8::1".into(),
+                path: "phone".into(),
+                uploaded: 20,
+                downloaded: 0,
+            },
+        ],
+    }
+}
 
 /// What `WirelessInfo` answers: the network, its password and two paired iPhones (one stale).
 fn wireless_info() -> WirelessInfo {

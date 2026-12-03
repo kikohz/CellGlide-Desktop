@@ -194,6 +194,10 @@ pub enum ReplyValue {
     Wireless {
         view: WirelessInfoView,
     },
+    /// The reply to `Request::Destinations`, as the service gave it. Memory only.
+    Destinations {
+        snapshot: cg_ipc::DestinationsSnapshot,
+    },
 }
 
 impl ReplyValue {

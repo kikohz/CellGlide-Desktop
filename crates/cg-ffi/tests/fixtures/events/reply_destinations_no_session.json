@@ -1,0 +1,16 @@
+{
+  "type": "reply",
+  "id": 14,
+  "result": {
+    "status": "ok",
+    "value": {
+      "kind": "destinations",
+      "snapshot": {
+        "session": null,
+        "started_at": null,
+        "exit_ip": null,
+        "totals": []
+      }
+    }
+  }
+}

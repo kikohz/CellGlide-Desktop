@@ -55,6 +55,7 @@ public sealed record ReplyErr(string Message) : ReplyResult;
 [JsonDerivedType(typeof(PrefsValue), "prefs")]
 [JsonDerivedType(typeof(AboutValue), "about")]
 [JsonDerivedType(typeof(WirelessValue), "wireless")]
+[JsonDerivedType(typeof(DestinationsValue), "destinations")]
 public abstract record ReplyValue;
 
 public sealed record DoneValue : ReplyValue;
@@ -77,3 +78,6 @@ public sealed record AboutValue(string Version, string TelegramUrl, string Teleg
 
 /// <summary>The reply to <see cref="WirelessInfoCommand"/>: the only place the access point's password reaches the app.</summary>
 public sealed record WirelessValue(WirelessInfoView View) : ReplyValue;
+
+/// <summary>The reply to <see cref="DestinationsRequest"/>, as the service gave it.</summary>
+public sealed record DestinationsValue(DestinationsSnapshot Snapshot) : ReplyValue;

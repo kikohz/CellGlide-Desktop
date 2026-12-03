@@ -28,6 +28,8 @@ pub struct Replies {
     pub wireless_info: Response,
     /// Every other wireless request.
     pub wireless: Response,
+    /// `Destinations`.
+    pub destinations: Response,
 }
 
 impl Default for Replies {
@@ -44,6 +46,9 @@ impl Default for Replies {
             },
             wireless: Response::Error {
                 reason: cg_ipc::Reason::BadRequest,
+            },
+            destinations: Response::Destinations {
+                snapshot: cg_ipc::DestinationsSnapshot::default(),
             },
         }
     }
@@ -258,6 +263,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, shared: Sh
             Request::Connect { .. } => replies.connect.clone(),
             Request::Disconnect => replies.disconnect.clone(),
             Request::WirelessInfo => replies.wireless_info.clone(),
+            Request::Destinations => replies.destinations.clone(),
             Request::ConnectWireless
             | Request::CancelWireless
             | Request::ConfirmCode { .. }

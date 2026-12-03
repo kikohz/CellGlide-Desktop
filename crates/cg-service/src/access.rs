@@ -32,9 +32,9 @@ pub struct Peer {
     pub requester: Requester,
 }
 
-/// Requests that change the connection or settings, or reveal the diagnostics bundle or the
-/// access point's passphrase (`WirelessInfo`). Every variant is listed so a new request has to
-/// be classified here.
+/// Requests that change the connection or settings, or reveal the diagnostics bundle, the
+/// access point's passphrase (`WirelessInfo`) or where the session's traffic went
+/// (`Destinations`). Every variant is listed so a new request has to be classified here.
 pub fn needs_full(request: &Request) -> bool {
     match request {
         Request::Connect { .. }
@@ -47,7 +47,8 @@ pub fn needs_full(request: &Request) -> bool {
         | Request::WirelessInfo
         | Request::ForgetPhone { .. }
         | Request::RegenerateAccessPoint
-        | Request::RepairPhone { .. } => true,
+        | Request::RepairPhone { .. }
+        | Request::Destinations => true,
         Request::Hello
         | Request::Status
         | Request::Doctor
@@ -86,6 +87,8 @@ mod tests {
         assert!(!needs_full(&Request::Doctor));
         assert!(!needs_full(&Request::Subscribe));
         assert!(!needs_full(&Request::History { day: None }));
+        // The session's destinations are for the user whose session it is.
+        assert!(needs_full(&Request::Destinations));
     }
 
     /// Every wireless request needs full access, `WirelessInfo` too: it holds the passphrase.

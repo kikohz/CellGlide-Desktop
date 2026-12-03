@@ -86,7 +86,7 @@ pub const MAX_LINE: usize = 64 * 1024;
 /// Replies (history, diagnostics) can be far longer than requests.
 pub const MAX_REPLY_LINE: usize = 4 * 1024 * 1024;
 /// Bumped whenever a message changes shape; clients check it with `Request::Hello`.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// `CellGlide-Linux/<version>` (`CellGlide-Windows/<version>` on Windows), sent as the
 /// User-Agent of every request CellGlide makes, the service's probes included.
@@ -448,6 +448,33 @@ pub enum Request {
     RepairPhone {
         peer_id: String,
     },
+    /// What the current session sent where (`Response::Destinations`). Full access only.
+    Destinations,
+}
+
+/// The answer to `Request::Destinations`: the current phone session's bytes per remote
+/// address. Memory only: the service never logs or stores it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DestinationsSnapshot {
+    /// The session's code, new with every session; `None` without a session.
+    pub session: Option<u64>,
+    /// When the session's first bytes were counted.
+    pub started_at: Option<jiff::Timestamp>,
+    /// The address the phone's traffic leaves from, as the last exit check saw it.
+    pub exit_ip: Option<String>,
+    pub totals: Vec<DestinationTotal>,
+}
+
+/// Bytes to one remote address, for one site, over one way out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DestinationTotal {
+    /// The site's name, empty when none is known.
+    pub site: String,
+    pub address: String,
+    /// The way out: `phone` (`cg_map::places::Path` in snake_case).
+    pub path: String,
+    pub uploaded: u64,
+    pub downloaded: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -532,6 +559,10 @@ pub enum Response {
     /// passphrase).
     Wireless {
         info: wireless::WirelessInfo,
+    },
+    /// The answer to `Destinations`, which only full-access clients may ask.
+    Destinations {
+        snapshot: DestinationsSnapshot,
     },
 }
 
@@ -807,7 +838,7 @@ mod tests {
                 .unwrap()
                 .contains("\"dns\":\"unmanaged\"")
         );
-        assert_eq!(PROTOCOL_VERSION, 7);
+        assert_eq!(PROTOCOL_VERSION, 8);
         assert_eq!(
             to_line(&Request::History {
                 day: Some("2026-10-16".into())
@@ -942,8 +973,49 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_seven() {
-        assert_eq!(PROTOCOL_VERSION, 7);
+    fn protocol_is_eight() {
+        assert_eq!(PROTOCOL_VERSION, 8);
+    }
+
+    /// Protocol 8: the session's destinations, every field written (none left out).
+    #[test]
+    fn destinations_on_the_wire() {
+        assert_eq!(
+            to_line(&Request::Destinations),
+            b"{\"cmd\":\"destinations\"}\n"
+        );
+        assert_eq!(
+            from_line::<Request>(b"{\"cmd\":\"destinations\"}").unwrap(),
+            Request::Destinations
+        );
+        let reply = Response::Destinations {
+            snapshot: DestinationsSnapshot {
+                session: Some(3),
+                started_at: Some("2026-12-02T08:00:00Z".parse().unwrap()),
+                exit_ip: Some("203.0.113.9".into()),
+                totals: vec![DestinationTotal {
+                    site: "example.com".into(),
+                    address: "192.0.2.10".into(),
+                    path: "phone".into(),
+                    uploaded: 1000,
+                    downloaded: 3000,
+                }],
+            },
+        };
+        let line = String::from_utf8(to_line(&reply)).unwrap();
+        assert_eq!(
+            line,
+            "{\"type\":\"destinations\",\"snapshot\":{\"session\":3,\"started_at\":\"2026-12-02T08:00:00Z\",\"exit_ip\":\"203.0.113.9\",\"totals\":[{\"site\":\"example.com\",\"address\":\"192.0.2.10\",\"path\":\"phone\",\"uploaded\":1000,\"downloaded\":3000}]}}\n"
+        );
+        assert_eq!(
+            from_line::<Response>(line.trim_end().as_bytes()).unwrap(),
+            reply
+        );
+        // No session: nothing, and every field still there.
+        assert_eq!(
+            String::from_utf8(to_line(&DestinationsSnapshot::default())).unwrap(),
+            "{\"session\":null,\"started_at\":null,\"exit_ip\":null,\"totals\":[]}\n"
+        );
     }
 
     #[test]

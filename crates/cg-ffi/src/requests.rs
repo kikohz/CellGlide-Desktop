@@ -35,6 +35,7 @@ fn reply_to(response: Response, now: Timestamp, tz: &TimeZone) -> ReplyResult {
         Response::Wireless { info } => ok(ReplyValue::Wireless {
             view: views::wireless_info(&info),
         }),
+        Response::Destinations { snapshot } => ok(ReplyValue::Destinations { snapshot }),
         Response::Doctor { checks } => ok(ReplyValue::Checks {
             rows: views::checks(&checks),
         }),
@@ -108,6 +109,19 @@ mod tests {
                 value: ReplyValue::Wireless {
                     view: views::wireless_info(&info)
                 }
+            }
+        );
+        let snapshot = cg_ipc::DestinationsSnapshot {
+            session: Some(2),
+            exit_ip: Some("203.0.113.9".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            reply(Response::Destinations {
+                snapshot: snapshot.clone()
+            }),
+            ReplyResult::Ok {
+                value: ReplyValue::Destinations { snapshot }
             }
         );
         let day = crate::testing::middle_day();

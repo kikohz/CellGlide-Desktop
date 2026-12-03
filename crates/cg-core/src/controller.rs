@@ -2,6 +2,7 @@
 //! Snapshot on a watch channel.
 
 use crate::battery::{self, Reporter};
+use crate::destinations::{LearningUpstream, SessionMap};
 use crate::doh::DohUpstream;
 use crate::exit_check::{CaptiveProbe, ExitProbe, HttpsProbe, TunnelProbe};
 use crate::forwarder::{self, Forwarder};
@@ -33,7 +34,10 @@ pub use wireless_session::{WirelessPhase, WirelessTiming};
 mod wireless_session;
 use cg_ipc::health::{DayStart, EventKind, HistoryDay};
 use cg_ipc::phone::{PhoneLabel, UsbPhone};
-use cg_ipc::{ConnState, DnsMode, PhoneChoice, Reason, Snapshot, StrictDns};
+use cg_ipc::{
+    ConnState, DestinationTotal, DestinationsSnapshot, DnsMode, PhoneChoice, Reason, Snapshot,
+    StrictDns,
+};
 use cg_protocol::mux::{Device, MuxEvent};
 use cg_protocol::phone::{Hello, PhoneMetrics, capability};
 use jiff::civil::Date;
@@ -43,7 +47,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -321,7 +325,12 @@ pub struct Controller {
     wireless_store: Option<Arc<WirelessStore>>,
     /// The platform has wireless ports (the access point and the rest).
     wireless_platform: bool,
+    /// The session's destination map, read here so `destinations` never waits for the actor.
+    current: Current,
 }
+
+/// The current session's map, set by the actor as a session begins and cleared as it ends.
+type Current = Arc<Mutex<Option<Arc<SessionMap>>>>;
 
 impl Controller {
     pub fn spawn(config: ControllerConfig) -> Controller {
@@ -334,7 +343,8 @@ impl Controller {
             .map(|dir| Arc::new(HealthLog::new(dir, time_zone.clone())));
         let wireless_store = config.wireless.clone();
         let wireless_platform = config.wireless_ports.is_some();
-        tokio::spawn(Actor::new(config, snapshot_tx).run(rx));
+        let current = Current::default();
+        tokio::spawn(Actor::new(config, snapshot_tx, current.clone()).run(rx));
         Controller {
             messages: tx,
             snapshot,
@@ -342,6 +352,7 @@ impl Controller {
             time_zone,
             wireless_store,
             wireless_platform,
+            current,
         }
     }
 
@@ -422,6 +433,45 @@ impl Controller {
 
     pub fn snapshot(&self) -> Snapshot {
         self.snapshot.borrow().clone()
+    }
+
+    /// What `Request::Destinations` answers: the current session's bytes per address, its
+    /// code and the exit address; nothing without a session. Read from the shared map, never
+    /// by the actor. Memory only: none of it is logged.
+    pub fn destinations(&self) -> DestinationsSnapshot {
+        let session = self
+            .current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let Some(session) = session else {
+            return DestinationsSnapshot::default();
+        };
+        let totals = session
+            .ledger
+            .totals(&session.names, std::time::Instant::now())
+            .into_iter()
+            .map(|total| DestinationTotal {
+                site: total.site,
+                address: total.address,
+                path: match total.path {
+                    cg_map::places::Path::Phone => "phone",
+                    cg_map::places::Path::Wifi => "wifi",
+                }
+                .into(),
+                uploaded: total.uploaded,
+                downloaded: total.downloaded,
+            })
+            .collect();
+        DestinationsSnapshot {
+            session: Some(session.generation),
+            started_at: session
+                .ledger
+                .started_at()
+                .and_then(|at| Timestamp::try_from(at).ok()),
+            exit_ip: session.exit_ip(),
+            totals,
+        }
     }
 
     pub fn subscribe(&self) -> watch::Receiver<Snapshot> {
@@ -521,6 +571,8 @@ struct Active {
     forwarder: Forwarder,
     /// A second forwarder only the health checks use, like the Mac's checkForwarder.
     checks: Forwarder,
+    /// What the session sent where, and its exit address; shown while the session lasts.
+    session: Arc<SessionMap>,
     _resolver: Option<Resolver>,
     next_quick: Instant,
     quick_check_running: bool,
@@ -752,10 +804,16 @@ struct Actor {
     /// Between `Sleep { sleeping: true }` and the wake (Modern Standby keeps the service
     /// running): nothing wireless is started meanwhile, only wished for the wake.
     sleeping: bool,
+    /// Shared with `Controller`: the active session's map, `None` without one.
+    current: Current,
 }
 
 impl Actor {
-    fn new(mut config: ControllerConfig, snapshot: watch::Sender<Snapshot>) -> Self {
+    fn new(
+        mut config: ControllerConfig,
+        snapshot: watch::Sender<Snapshot>,
+        current: Current,
+    ) -> Self {
         let settings = match std::mem::replace(
             &mut config.settings,
             SettingsSource::Memory(Stored::default()),
@@ -814,6 +872,7 @@ impl Actor {
             switch_checks: 0,
             last_probe: None,
             sleeping: false,
+            current,
         }
     }
 
@@ -2152,20 +2211,30 @@ impl Actor {
 
     fn full_check(&self) -> impl Future<Output = FullCheck> + Send + use<> {
         // Copy what the awaits need: the actor holds a tunnel that is not Sync.
-        let target = self
-            .active
-            .as_ref()
-            .map(|a| (a.phone.clone(), a.hello.session_id.clone(), a.checks.port()));
+        let target = self.active.as_ref().map(|a| {
+            (
+                a.phone.clone(),
+                a.hello.session_id.clone(),
+                a.checks.port(),
+                a.session.clone(),
+            )
+        });
         let probe = self.config.exit_probe.clone();
         async move {
-            let Some((phone, session_id, port)) = target else {
+            let Some((phone, session_id, port, session)) = target else {
                 return FullCheck::Ok;
             };
             match phone::read_hello(&phone).await {
                 Ok(hello) if hello.validate().is_err() => FullCheck::Failed(Reason::PhoneTooOld),
                 Ok(hello) if hello.session_id != session_id => FullCheck::SessionChanged,
-                Ok(_) if probe.check(port).await => FullCheck::Ok,
-                Ok(_) => FullCheck::NoExit,
+                Ok(_) => match probe.check_ip(port).await {
+                    (true, ip) => {
+                        note_exit_ip(&session, ip);
+                        FullCheck::Ok
+                    }
+                    // The address seen before stays.
+                    (false, _) => FullCheck::NoExit,
+                },
                 Err(error) => FullCheck::Failed(error.reason()),
             }
         }
@@ -2300,7 +2369,13 @@ impl Actor {
                 phone: Some(phone),
             }
         });
+        self.show_map(Some(active.session.clone()));
         self.active = Some(active);
+    }
+
+    /// What `Controller::destinations` reads: the active session's map, or none.
+    fn show_map(&self, session: Option<Arc<SessionMap>>) {
+        *self.current.lock().unwrap_or_else(|e| e.into_inner()) = session;
     }
 
     /// Builds a session on `phone`, the same way for both links. A wireless one gets the
@@ -2349,11 +2424,16 @@ impl Actor {
                 let _ = tx.send(Event::Ended(generation)).await;
             });
         }
-        let forwarder = Forwarder::start(phone.clone(), None).await?;
+        // After the generation is counted: the map's code is this session's (R1).
+        let session = SessionMap::new(generation);
+        let forwarder = Forwarder::start(phone.clone(), Some(session.clone())).await?;
+        // The checks' own traffic is never counted.
         let checks = Forwarder::start(phone.clone(), None).await?;
-        if !self.config.exit_probe.check(checks.port()).await {
+        let (exit_ok, exit_ip) = self.config.exit_probe.check_ip(checks.port()).await;
+        if !exit_ok {
             return Err(CoreError::NoExit);
         }
+        note_exit_ip(&session, exit_ip);
         let phone_dns = hello.dns_enabled() && hello.has(capability::DNS_FORWARD);
         // BeforeTunnel (Linux): resolver, then the whole tunnel. AfterInterface (Windows):
         // the interface and its addresses, then the resolver on one of them, then `finish`
@@ -2362,7 +2442,11 @@ impl Actor {
         let order = self.config.backend.resolver_order();
         let (resolver_addr, deadline) = (self.config.resolver_addr, self.config.resolver_deadline);
         let start_resolver = || {
-            let upstream = Arc::new(DohUpstream::new(phone.clone()));
+            // The phone's answers teach the session's names, unchanged.
+            let upstream = Arc::new(LearningUpstream::new(
+                DohUpstream::new(phone.clone()),
+                session.clone(),
+            ));
             Resolver::start(resolver_addr, upstream, deadline)
         };
         let mut resolver = None;
@@ -2451,6 +2535,7 @@ impl Actor {
             tunnel: Some(tunnel),
             forwarder,
             checks,
+            session,
             _resolver: resolver,
             next_quick: Instant::now() + health.quick,
             quick_check_running: false,
@@ -2598,6 +2683,8 @@ impl Actor {
         let Some(mut active) = self.active.take() else {
             return;
         };
+        // The session's map is no longer shown from here on.
+        self.show_map(None);
         self.monitor.tunnel_stopped(detail, Timestamp::now());
         if let Some(tunnel) = active.tunnel.take() {
             stop_tunnel(tunnel).await;
@@ -2741,6 +2828,14 @@ fn last_seven(today: Date) -> Vec<Date> {
         .rev()
         .filter_map(|back| today.checked_sub(back.days()).ok())
         .collect()
+}
+
+/// A good exit check's address replaces the session's; a check that learned none keeps the
+/// one seen before. Never logged.
+fn note_exit_ip(session: &SessionMap, ip: Option<String>) {
+    if ip.is_some() {
+        session.set_exit_ip(ip);
+    }
 }
 
 /// The `tunnelStopped` detail when a check releases the session: a short name per reason.
@@ -4999,6 +5094,9 @@ mod tests {
 
     /// Wireless sessions (`controller/tests/wireless.rs`).
     mod wireless;
+
+    /// The session's destination map (`controller/tests/destinations.rs`).
+    mod destinations;
 
     mod cable_pairing {
         use super::*;

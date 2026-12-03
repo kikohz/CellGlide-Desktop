@@ -226,6 +226,10 @@ async fn client<C: AsyncRead + AsyncWrite + Unpin>(
             Ok(Request::RepairPhone { peer_id }) => {
                 outcome(controller.send(Command::RepairPhone { peer_id }).await)
             }
+            // Read from the shared map, never through the actor.
+            Ok(Request::Destinations) => Response::Destinations {
+                snapshot: controller.destinations(),
+            },
             Ok(Request::Subscribe) => {
                 let mut updates = controller.subscribe();
                 let mut probe = [0u8; 1];
@@ -570,6 +574,35 @@ mod access_tests {
             ask(&mut full, &Request::WirelessInfo).await,
             Some(Response::Wireless { .. })
         ));
+    }
+
+    /// A read-only peer is refused the destinations, and the refusal carries none of them; a
+    /// full peer gets them (here: no session, so nothing).
+    #[tokio::test]
+    async fn read_only_peers_get_no_destinations() {
+        let (_dir, _mux, tx) = start().await;
+        let mut conn = dial(&tx, Access::ReadOnly);
+        conn.get_mut()
+            .write_all(&to_line(&Request::Destinations))
+            .await
+            .unwrap();
+        let line = read_line(&mut conn).await.unwrap().unwrap();
+        let text = String::from_utf8(line.clone()).unwrap();
+        assert!(!text.contains("totals"), "{text}");
+        assert!(!text.contains("snapshot"), "{text}");
+        assert_eq!(
+            from_line::<Response>(&line).unwrap(),
+            Response::Error {
+                reason: Reason::NotAllowed
+            }
+        );
+        let mut full = dial(&tx, Access::Full);
+        assert_eq!(
+            ask(&mut full, &Request::Destinations).await,
+            Some(Response::Destinations {
+                snapshot: cg_ipc::DestinationsSnapshot::default()
+            })
+        );
     }
 
     /// Without the platform's ports (Linux, or this rig): nothing is available, the switch
