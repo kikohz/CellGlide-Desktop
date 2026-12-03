@@ -179,7 +179,6 @@ impl Database {
         )
     }
     /// The file's bytes, as read.
-    /// The data's month, e.g. 202610.
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.data
     }

@@ -85,7 +85,7 @@ pub fn check_due(dir: &Path, now: SystemTime) -> bool {
     let checked = fs::read_to_string(dir.join(CHECKED_FILE))
         .ok()
         .and_then(|text| text.trim().parse::<u64>().ok())
-        .map(|secs| UNIX_EPOCH + Duration::from_secs(secs));
+        .and_then(|secs| UNIX_EPOCH.checked_add(Duration::from_secs(secs)));
     match checked.and_then(|checked| now.duration_since(checked).ok()) {
         Some(elapsed) => elapsed >= CHECK_INTERVAL,
         None => true,
@@ -296,6 +296,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(check_due(dir.path(), at(1_000_000)));
         std::fs::write(dir.path().join("checked"), "soon").unwrap();
+        assert!(check_due(dir.path(), at(1_000_000)));
+        std::fs::write(dir.path().join("checked"), u64::MAX.to_string()).unwrap();
         assert!(check_due(dir.path(), at(1_000_000)));
     }
 
