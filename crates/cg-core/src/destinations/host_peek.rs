@@ -2,7 +2,7 @@
 //! TLS ClientHello's server name, or an HTTP/1.x Host header. Pure; never
 //! consumes or waits for anything.
 
-use std::net::IpAddr;
+use super::clean_name;
 
 const METHODS: [&[u8]; 8] = [
     b"GET ",
@@ -14,7 +14,6 @@ const METHODS: [&[u8]; 8] = [
     b"PATCH ",
     b"CONNECT ",
 ];
-const MAX_NAME: usize = 253;
 const MAX_HTTP_HEAD: usize = 8192;
 const MAX_TLS_RECORD: usize = 16384;
 
@@ -74,7 +73,7 @@ fn tls(b: &[u8]) -> Option<String> {
             if p + 5 + name_length > end {
                 return None;
             }
-            return name(&b[p + 5..p + 5 + name_length]);
+            return clean_name(&b[p + 5..p + 5 + name_length]);
         }
         p += size;
     }
@@ -100,25 +99,10 @@ fn http(b: &[u8]) -> Option<String> {
             if let Some(colon) = value.iter().rposition(|&c| c == b':') {
                 value = &value[..colon];
             }
-            return name(value);
+            return clean_name(value);
         }
     }
     None
-}
-
-fn name(raw: &[u8]) -> Option<String> {
-    let mut value = String::from_utf8_lossy(raw).to_lowercase();
-    if value.ends_with('.') {
-        value.pop();
-    }
-    if value.is_empty()
-        || value.len() > MAX_NAME
-        || value.chars().any(|c| c.is_control() || c.is_whitespace())
-        || value.parse::<IpAddr>().is_ok()
-    {
-        return None;
-    }
-    Some(value)
 }
 
 #[cfg(test)]
@@ -274,6 +258,42 @@ mod tests {
             None
         );
         assert_eq!(peek("GET / HTTP/1.1\r\nHost: a\0b.com\r\n\r\n"), None);
+    }
+
+    #[test]
+    fn non_ascii_and_ipv6_hosts_are_not_names() {
+        assert_eq!(host(&client_hello(Some("caf\u{e9}.com"), 0)), None);
+        let mut hello = client_hello(Some("abc.com"), 0);
+        let at = hello.len() - 3;
+        hello[at] = 0xff;
+        assert_eq!(host(&hello), None, "lossy U+FFFD is no name");
+        assert_eq!(
+            peek(
+                "GET / HTTP/1.1
+Host: ::1
+
+"
+            ),
+            None
+        );
+        assert_eq!(
+            peek(
+                "GET / HTTP/1.1
+Host: 2001:db8::1
+
+"
+            ),
+            None
+        );
+        assert_eq!(
+            peek(
+                "GET / HTTP/1.1
+Host: a.com:80:90
+
+"
+            ),
+            None
+        );
     }
 
     #[test]

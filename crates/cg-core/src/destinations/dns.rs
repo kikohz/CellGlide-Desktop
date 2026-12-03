@@ -2,6 +2,8 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
+use super::{MAX_NAME, clean_name, is_name_byte};
+
 const MAX_POINTER_HOPS: usize = 16;
 
 fn u16_at(b: &[u8], i: usize) -> Option<usize> {
@@ -20,7 +22,7 @@ pub fn answers(reply: &[u8]) -> Option<(String, Vec<(IpAddr, u32)>)> {
     }
     let count = u16_at(reply, 6)?;
     let mut offset = 12;
-    let name = read_name(reply, &mut offset)?;
+    let name = clean_name(&read_name(reply, &mut offset)?)?;
     if offset + 4 > reply.len() {
         return None;
     }
@@ -54,8 +56,8 @@ pub fn answers(reply: &[u8]) -> Option<(String, Vec<(IpAddr, u32)>)> {
 
 /// Reads a possibly compressed name, advancing `offset` past it in place; follows
 /// at most 16 pointers so a loop can't hang.
-fn read_name(bytes: &[u8], offset: &mut usize) -> Option<String> {
-    let mut labels: Vec<String> = Vec::new();
+fn read_name(bytes: &[u8], offset: &mut usize) -> Option<Vec<u8>> {
+    let mut name: Vec<u8> = Vec::new();
     let mut position = *offset;
     let mut jumped = false;
     let mut hops = 0;
@@ -84,10 +86,21 @@ fn read_name(bytes: &[u8], offset: &mut usize) -> Option<String> {
             break;
         }
         let label = bytes.get(position + 1..position + 1 + length)?;
-        labels.push(String::from_utf8_lossy(label).to_lowercase());
+        // A label is plain name bytes (no dot, so labels can't be faked), and the
+        // whole name is capped as it grows so a hostile reply can't allocate much.
+        if !label.iter().all(|&c| is_name_byte(c) && c != b'.') {
+            return None;
+        }
+        if !name.is_empty() {
+            name.push(b'.');
+        }
+        name.extend_from_slice(label);
+        if name.len() > MAX_NAME {
+            return None;
+        }
         position += 1 + length;
     }
-    Some(labels.join("."))
+    Some(name)
 }
 
 #[cfg(test)]
@@ -184,18 +197,22 @@ pub(crate) mod tests {
 
     #[test]
     fn dns_answers_handles_compression_and_cnames() {
-        // Question www.example.com; CNAME chain whose targets point back into
-        // the question name; the A record sits under the last CNAME.
+        // Question www.example.com, then two CNAMEs whose targets are built from a
+        // label plus a pointer to a name earlier in the packet, then an A record
+        // whose owner is a pointer to the question.
         let mut reply = vec![0, 1, 0x81, 0x80, 0, 1, 0, 3, 0, 0, 0, 0];
         reply.extend(encode("www.example.com"));
         reply.extend_from_slice(&[0, 1, 0, 1]);
-        // CNAME www -> "edge" + pointer to "example.com" (offset 16)
+        // CNAME www -> "edge" + pointer to "example.com" (offset 16); the rdata
+        // starts after this record's 2-byte owner and 10-byte header, so that is
+        // where "edge.example.com" lives
         let edge_offset = reply.len() + 2 + 10;
         let mut cname1 = vec![4];
         cname1.extend_from_slice(b"edge");
         cname1.extend_from_slice(&[0xc0, 16]);
         reply.extend(record(&[0xc0, 12], 5, 120, &cname1));
-        // CNAME edge.example.com -> "pop" + pointer to edge (compressed owner)
+        // CNAME (owner: pointer to "edge.example.com") -> "pop" + pointer to
+        // "example.com"
         let mut cname2 = vec![3];
         cname2.extend_from_slice(b"pop");
         cname2.extend_from_slice(&[0xc0, 16]);
@@ -204,6 +221,56 @@ pub(crate) mod tests {
         let (name, records) = answers(&reply).unwrap();
         assert_eq!(name, "www.example.com");
         assert_eq!(records, vec![("9.8.7.6".parse().unwrap(), 77)]);
+    }
+
+    fn reply_asking(name_bytes: &[u8]) -> Vec<u8> {
+        let mut reply = vec![0, 1, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0];
+        reply.extend_from_slice(name_bytes);
+        reply.extend_from_slice(&[0, 1, 0, 1]);
+        reply.extend(record(&[0xc0, 12], 1, 60, &[1, 2, 3, 4]));
+        reply
+    }
+
+    fn label(bytes: &[u8]) -> Vec<u8> {
+        let mut out = vec![bytes.len() as u8];
+        out.extend_from_slice(bytes);
+        out
+    }
+
+    #[test]
+    fn overlong_names_are_refused_without_a_huge_allocation() {
+        // 40 labels of 63 bytes: ~2.5 KB, far over 253.
+        let mut name = Vec::new();
+        for _ in 0..40 {
+            name.extend(label(&[b'a'; 63]));
+        }
+        name.push(0);
+        assert!(answers(&reply_asking(&name)).is_none());
+        // Exactly at the limit is fine (3 x 63 + 1 x 61 + 3 dots = 253).
+        let mut ok = Vec::new();
+        for n in [63, 63, 63, 61] {
+            ok.extend(label(&vec![b'a'; n]));
+        }
+        ok.push(0);
+        assert_eq!(answers(&reply_asking(&ok)).unwrap().0.len(), 253);
+    }
+
+    #[test]
+    fn names_with_control_dot_or_non_ascii_bytes_are_refused() {
+        let bad_labels: [&[u8]; 6] = [
+            b"a\0b",
+            b"a\rb",
+            b"a b",
+            b"a.b",
+            "caf\u{e9}".as_bytes(),
+            b"\xff\xfe",
+        ];
+        for bad in bad_labels {
+            let mut name = label(bad);
+            name.extend(label(b"com"));
+            name.push(0);
+            assert!(answers(&reply_asking(&name)).is_none(), "{bad:?}");
+        }
     }
 
     #[test]
