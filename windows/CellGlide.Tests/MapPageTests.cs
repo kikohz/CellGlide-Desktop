@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using CellGlide.Core.Desktop;
+using CellGlide.Core.Dispatch;
 using CellGlide.Core.Models;
+using CellGlide.Core.ViewModels;
 
 namespace CellGlide.Tests;
 
@@ -168,6 +170,112 @@ public class MapPageTests
         Assert.Equal(600, GlobeLink.WideFrom);
         Assert.Equal(((byte)9, (byte)9, (byte)11), GlobeLink.Background(dark: true));
         Assert.Equal(((byte)245, (byte)245, (byte)247), GlobeLink.Background(dark: false));
+    }
+
+    /// <summary>The view model and the link wired as MapPage wires them, with the page ready.</summary>
+    static (MapViewModel Map, List<string> Sent) Wired()
+    {
+        var map = new MapViewModel(new EventHub(new FakeCore(), new InlineDispatcher()));
+        var sent = new List<string>();
+        var link = new GlobeLink(sent.Add);
+        map.HighlightRequested += link.SetHighlight;
+        map.FocusRequested += link.SetFocus;
+        link.Ready();
+        return (map, sent);
+    }
+
+    static string Source(params string[] path) => File.ReadAllText(Path.Combine([AppSources.AppDir, .. path]));
+
+    /// <summary>A C# method's or JS function's text, from its signature to the first line that closes a block at its indent.</summary>
+    static string Body(string text, string signature)
+    {
+        var at = text.IndexOf(signature, StringComparison.Ordinal);
+        Assert.True(at >= 0, signature);
+        var lineStart = text.LastIndexOf('\n', at) + 1;
+        var indent = text[lineStart..at];
+        var end = text.IndexOf("\n" + indent + "}", at, StringComparison.Ordinal);
+        Assert.True(end > at, signature);
+        return text[at..end];
+    }
+
+    /// <summary>R6: hovering a row only highlights; the globe does not turn, and keeps turning to its exit.</summary>
+    [Fact]
+    public void Hover_produces_only_a_highlight()
+    {
+        var (map, sent) = Wired();
+        map.Highlight("phone|microsoft|California, US");
+        map.Highlight(null);
+        Assert.Equal([GlobeLink.Highlight("phone|microsoft|California, US"), GlobeLink.Highlight(null)], sent);
+        Assert.DoesNotContain(sent, m => m.Contains("\"focus\"", StringComparison.Ordinal));
+
+        var page = Source("Pages", "MapPage.xaml.cs");
+        foreach (var handler in new[] { "void OnRowEntered(", "void OnRowExited(" })
+        {
+            var body = Body(page, handler);
+            Assert.Contains("Map.Highlight(", body);
+            Assert.DoesNotContain("Focus", body);
+        }
+        var highlight = Body(Source("Assets", "Map", "globe.js"), "function highlight(id)");
+        Assert.Contains("highlighted = id;", highlight);
+        Assert.DoesNotContain("focus", highlight);
+        Assert.DoesNotContain("facing", highlight);
+        Assert.DoesNotContain("turn(", highlight);
+    }
+
+    /// <summary>R6: a click, Enter or Space on a row (a Button) turns the globe to that place, as the Mac's row does.</summary>
+    [Fact]
+    public void Click_produces_a_focus()
+    {
+        var (map, sent) = Wired();
+        map.Focus("phone|microsoft|California, US");
+        Assert.Equal(["""{"type":"focus","id":"phone|microsoft|California, US"}"""], sent);
+
+        var xaml = Source("Pages", "MapPage.xaml");
+        Assert.Matches("""<Button [^>]*Click="OnRowClick"[^>]*PointerEntered="OnRowEntered""", xaml);
+        var click = Body(Source("Pages", "MapPage.xaml.cs"), "void OnRowClick(");
+        Assert.Contains("Map.Focus(item.Id)", click);
+        Assert.DoesNotContain("Highlight", click);
+        var js = Source("Assets", "Map", "globe.js");
+        Assert.Contains("case 'focus':", js);
+        Assert.Contains("focusPlace(message.id)", js);
+        Assert.Contains("if (place) focus(place.lat, place.lon);", Body(js, "function focusPlace(id)"));
+        // The ported GlobeRenderer.focus: the user's choice from now on, then turn.
+        var focus = Body(js, "function focus(lat, lon)");
+        Assert.Contains("facing = 'user';", focus);
+        Assert.Contains("turn(lat, lon);", focus);
+    }
+
+    /// <summary>A focus is a one-shot: before ready only the latest waits and goes out once, never to a later page.</summary>
+    [Fact]
+    public void Focus_is_sent_once()
+    {
+        var sent = new List<string>();
+        var link = new GlobeLink(sent.Add);
+        link.SetData("""{"exits":[],"places":[]}""");
+        link.SetFocus("a");
+        link.SetFocus("b");
+        Assert.Empty(sent);
+        link.Ready();
+        Assert.Equal(["""{"type":"data","exits":[],"places":[]}""", GlobeLink.Focus("b")], sent);
+
+        // Reopened: the data again, the focus not.
+        sent.Clear();
+        link.Reset();
+        link.Ready();
+        Assert.Equal(["""{"type":"data","exits":[],"places":[]}"""], sent);
+
+        // While ready: straight out, and not kept for a later page.
+        sent.Clear();
+        link.SetFocus("c");
+        Assert.Equal([GlobeLink.Focus("c")], sent);
+        sent.Clear();
+        link.Reset();
+        link.Ready();
+        Assert.DoesNotContain(GlobeLink.Focus("c"), sent);
+
+        using var doc = JsonDocument.Parse(GlobeLink.Focus("x\"y"));
+        Assert.Equal("focus", doc.RootElement.GetProperty("type").GetString());
+        Assert.Equal("x\"y", doc.RootElement.GetProperty("id").GetString());
     }
 
     /// <summary>The page's WebView2 settings, as its source writes them (the App is not referenced by the tests).</summary>

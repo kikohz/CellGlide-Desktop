@@ -4,11 +4,14 @@ namespace CellGlide.Core.Desktop;
 
 /// <summary>
 /// What the map page sends its globe (Assets\Map\globe.js) and when. The globe takes only these messages:
-/// <c>{"type":"data","exits":[…],"places":[…]}</c>, <c>{"type":"highlight","id":string|null}</c>,
+/// <c>{"type":"data","exits":[…],"places":[…]}</c>, <c>{"type":"highlight","id":string|null}</c> (a row hovered),
+/// <c>{"type":"focus","id":string}</c> (a row clicked: the globe turns to it),
 /// <c>{"type":"theme","dark":bool}</c>, <c>{"type":"motion","reduced":bool}</c> and
 /// <c>{"type":"pause","paused":bool}</c>; it answers <c>{"type":"ready"}</c> once it listens. Nothing is sent
 /// before that: the latest of each kind waits, and goes out on <see cref="Ready"/> (theme, motion and pause
-/// first, so the first frame of data is drawn as it should look).
+/// first, so the first frame of data is drawn as it should look). A focus is a one-shot: only the latest one
+/// asked for before ready waits, it goes out once (after the data, so the place is known) and is not sent again
+/// to a page opened later.
 /// </summary>
 public sealed class GlobeLink
 {
@@ -26,6 +29,8 @@ public sealed class GlobeLink
     string? _data;
     bool _highlightSet;
     string? _highlight;
+    /// <summary>A click not yet delivered (before ready); null once sent.</summary>
+    string? _focus;
     bool? _dark;
     bool? _reduced;
     bool? _paused;
@@ -59,6 +64,11 @@ public sealed class GlobeLink
         {
             _post(data);
         }
+        if (_focus is { } focus)
+        {
+            _focus = null;
+            _post(Focus(focus));
+        }
         if (_highlightSet)
         {
             _post(Highlight(_highlight));
@@ -75,6 +85,19 @@ public sealed class GlobeLink
         if (_ready)
         {
             _post(Highlight(id));
+        }
+    }
+
+    /// <summary>A row was clicked: the globe turns to that place, now, or once when the page is ready.</summary>
+    public void SetFocus(string id)
+    {
+        if (_ready)
+        {
+            _post(Focus(id));
+        }
+        else
+        {
+            _focus = id;
         }
     }
 
@@ -121,6 +144,8 @@ public sealed class GlobeLink
 
     public static string Highlight(string? id) =>
         id is null ? """{"type":"highlight","id":null}""" : """{"type":"highlight","id":""" + Quote(id) + "}";
+
+    public static string Focus(string id) => """{"type":"focus","id":""" + Quote(id) + "}";
 
     public static string Theme(bool dark) => """{"type":"theme","dark":""" + Bool(dark) + "}";
 

@@ -72,34 +72,47 @@
                     <ItemsControl x:Name="RowList" ItemsSource="{x:Bind Map.Rows}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:MapRowItem">
-                                <Grid Background="Transparent" PointerEntered="OnRowEntered" PointerExited="OnRowExited"
-                                      PointerCanceled="OnRowExited" PointerCaptureLost="OnRowExited">
-                                    <Border x:Name="Hover" CornerRadius="7" Opacity="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
-                                    <Grid Padding="8,6,8,6" ColumnSpacing="10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="28" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Grid Width="28" Height="28" AutomationProperties.AccessibilityView="Raw">
-                                            <Ellipse Fill="{x:Bind p:MapPage.Badge(Color), Mode=OneWay}" />
-                                            <TextBlock Text="{x:Bind Monogram, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="White"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Grid>
-                                        <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{x:Bind Service, Mode=OneWay}" FontSize="13" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                                            <TextBlock Text="{x:Bind Subtitle, Mode=OneWay}" FontSize="11" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                <!-- Hover only highlights the place on the globe; a click (or Enter, Space) turns the globe to it. -->
+                                <Button Padding="0" CornerRadius="7" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                        Click="OnRowClick" PointerEntered="OnRowEntered" PointerExited="OnRowExited" PointerCanceled="OnRowExited"
+                                        AutomationProperties.Name="{x:Bind Service, Mode=OneWay}">
+                                    <!-- No background or border of its own in any state: the Hover border below is the hover. -->
+                                    <Button.Resources>
+                                        <SolidColorBrush x:Key="ButtonBackground" Color="Transparent" />
+                                        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="Transparent" />
+                                        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="Transparent" />
+                                        <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent" />
+                                        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent" />
+                                        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent" />
+                                    </Button.Resources>
+                                    <Grid>
+                                        <Border x:Name="Hover" CornerRadius="7" Opacity="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                        <Grid Padding="8,6,8,6" ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="28" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid Width="28" Height="28" AutomationProperties.AccessibilityView="Raw">
+                                                <Ellipse Fill="{x:Bind p:MapPage.Badge(Color), Mode=OneWay}" />
+                                                <TextBlock Text="{x:Bind Monogram, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" Foreground="White"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Grid>
+                                            <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind Service, Mode=OneWay}" FontSize="13" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                <TextBlock Text="{x:Bind Subtitle, Mode=OneWay}" FontSize="11" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            </StackPanel>
+                                            <!-- Idle (every place, in grey): the total fainter, as the Mac's tertiary. -->
+                                            <TextBlock Grid.Column="2" Text="{x:Bind BytesText, Mode=OneWay}" FontSize="13" VerticalAlignment="Center"
+                                                       Visibility="{x:Bind h:Show.Visible(Active), Mode=OneWay}"
                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        </StackPanel>
-                                        <!-- Idle (every place, in grey): the total fainter, as the Mac's tertiary. -->
-                                        <TextBlock Grid.Column="2" Text="{x:Bind BytesText, Mode=OneWay}" FontSize="13" VerticalAlignment="Center"
-                                                   Visibility="{x:Bind h:Show.Visible(Active), Mode=OneWay}"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        <TextBlock Grid.Column="2" Text="{x:Bind BytesText, Mode=OneWay}" FontSize="13" VerticalAlignment="Center"
-                                                   Visibility="{x:Bind p:MapPage.Unless(Active), Mode=OneWay}"
-                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                            <TextBlock Grid.Column="2" Text="{x:Bind BytesText, Mode=OneWay}" FontSize="13" VerticalAlignment="Center"
+                                                       Visibility="{x:Bind p:MapPage.Unless(Active), Mode=OneWay}"
+                                                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                        </Grid>
                                     </Grid>
-                                </Grid>
+                                </Button>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

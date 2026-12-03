@@ -56,6 +56,7 @@ public sealed partial class MapPage : Page
         map.PropertyChanged += OnChanged;
         map.GlobeJson += _link.SetData;
         map.HighlightRequested += _link.SetHighlight;
+        map.FocusRequested += _link.SetFocus;
         map.Rows.CollectionChanged += OnRowsChanged;
         _watch.Tick += (_, _) => Follow();
         var queue = DispatcherQueue.GetForCurrentThread();
@@ -451,9 +452,10 @@ public sealed partial class MapPage : Page
         }
     }
 
+    /// <summary>Hover: the place is highlighted on the globe, which does not turn (the Mac's onHover).</summary>
     void OnRowEntered(object sender, PointerRoutedEventArgs e)
     {
-        if (sender is Grid { DataContext: MapRowItem item } row)
+        if (sender is Button { DataContext: MapRowItem item } row)
         {
             SetHover(row, true);
             _hovered = item.Id;
@@ -463,7 +465,7 @@ public sealed partial class MapPage : Page
 
     void OnRowExited(object sender, PointerRoutedEventArgs e)
     {
-        if (sender is Grid { DataContext: MapRowItem item } row)
+        if (sender is Button { DataContext: MapRowItem item } row)
         {
             SetHover(row, false);
             if (_hovered == item.Id)
@@ -474,9 +476,18 @@ public sealed partial class MapPage : Page
         }
     }
 
-    static void SetHover(Grid row, bool on)
+    /// <summary>A click, Enter or Space on a row: the globe turns to that place (the Mac's row Button).</summary>
+    void OnRowClick(object sender, RoutedEventArgs e)
     {
-        if (row.Children.Count > 0 && row.Children[0] is Border hover)
+        if (sender is Button { DataContext: MapRowItem item })
+        {
+            Map.Focus(item.Id);
+        }
+    }
+
+    static void SetHover(Button row, bool on)
+    {
+        if (row.Content is Grid grid && grid.Children.Count > 0 && grid.Children[0] is Border hover)
         {
             hover.Opacity = on ? 1 : 0;
         }

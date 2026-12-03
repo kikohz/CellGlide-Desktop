@@ -11,7 +11,8 @@
 //
 // The host (MapPage) talks to it only through chrome.webview messages:
 //   host -> page  {"type":"data","exits":[…],"places":[…]}   (cg-ffi's GlobeData, snake_case)
-//                 {"type":"highlight","id":string|null}
+//                 {"type":"highlight","id":string|null}   (row hovered: emphasis only)
+//                 {"type":"focus","id":string}            (row clicked: the globe turns to it)
 //                 {"type":"theme","dark":bool}
 //                 {"type":"motion","reduced":bool}
 //                 {"type":"pause","paused":bool}
@@ -366,14 +367,18 @@ void main() {
     redraw();
   }
 
-  // Brings one place's arc forward and dims the rest while its row is hovered (null for none);
-  // the globe also turns to it (spec §3.1), and then stops turning to its exit by itself.
+  // Brings one place's arc forward and dims the rest while its row is hovered (null for none).
+  // The globe does not turn: that is a click's (focusPlace), as on the Mac.
   function highlight(id) {
     if (id === highlighted) return;
     highlighted = id;
-    const place = id === null ? undefined : places.find((p) => p.id === id);
-    if (place) focus(place.lat, place.lon);
     redraw();
+  }
+
+  // A row was clicked: the globe turns to that place (GlobeRenderer.focus with its lat and lon).
+  function focusPlace(id) {
+    const place = places.find((p) => p.id === id);
+    if (place) focus(place.lat, place.lon);
   }
 
   function setAppearance(isDark) {
@@ -682,6 +687,9 @@ void main() {
         break;
       case 'highlight':
         highlight(typeof message.id === 'string' ? message.id : null);
+        break;
+      case 'focus':
+        if (typeof message.id === 'string') focusPlace(message.id);
         break;
       case 'theme':
         setAppearance(!!message.dark);

@@ -36,6 +36,9 @@ public sealed class MapViewModel : CoreViewModel
     /// <summary>The page asks the globe to emphasise this place (null: none). Nothing is sent to the core.</summary>
     public event Action<string?>? HighlightRequested;
 
+    /// <summary>The page asks the globe to turn to this place (a row was clicked). Nothing is sent to the core.</summary>
+    public event Action<string>? FocusRequested;
+
     public MapPhase Phase
     {
         get => _phase;
@@ -138,6 +141,9 @@ public sealed class MapViewModel : CoreViewModel
 
     /// <summary>Hands the place to the globe's highlight; the core is not involved.</summary>
     public void Highlight(string? id) => HighlightRequested?.Invoke(id);
+
+    /// <summary>Hands the clicked place to the globe, which turns to it; the core is not involved.</summary>
+    public void Focus(string id) => FocusRequested?.Invoke(id);
 
     void OnProgress(MapView view)
     {
