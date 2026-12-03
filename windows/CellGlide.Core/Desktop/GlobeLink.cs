@@ -24,6 +24,13 @@ public sealed class GlobeLink
     /// <summary>The globe's page.</summary>
     public const string Page = Origin + "globe.html";
 
+    /// <summary>
+    /// The address the WebView2 navigates to: <see cref="Page"/> with its theme (<c>?dark=1</c> or <c>?dark=0</c>), so
+    /// the page has its background and clear colour before it first draws, not only once <c>theme</c> arrives
+    /// after ready. Later changes still come as <c>theme</c> messages.
+    /// </summary>
+    public static string PageFor(bool dark) => Page + "?dark=" + (dark ? "1" : "0");
+
     readonly Action<string> _post;
     bool _ready;
     string? _data;
@@ -73,6 +80,18 @@ public sealed class GlobeLink
         {
             _post(Highlight(_highlight));
         }
+    }
+
+    /// <summary>
+    /// A new run of the map (MapViewModel.GlobeCleared): the last run's data, highlight and focus are dropped, so a
+    /// page that says ready before the run's first frame gets none of them. Theme, motion and pause stay.
+    /// </summary>
+    public void ForgetPlaces()
+    {
+        _data = null;
+        _focus = null;
+        _highlightSet = false;
+        _highlight = null;
     }
 
     /// <param name="globeJson">The view model's GlobeJson: <c>GlobeData</c> as a JSON object.</param>

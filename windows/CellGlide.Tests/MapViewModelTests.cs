@@ -123,6 +123,39 @@ public class MapViewModelTests
         Assert.Equal(failed.Retry, map.Retry);
     }
 
+    /// <summary>Reopened (or Try Again): nothing of the last session shows before the new run's first frame.</summary>
+    [Fact]
+    public void Start_after_an_earlier_session_forgets_its_frame()
+    {
+        var (core, map) = Fake();
+        var cleared = 0;
+        map.GlobeCleared += () => cleared++;
+        map.Start();
+        Assert.Equal(1, cleared);
+        core.Raise(Samples.Event("map_progress_idle.json"));
+        Assert.NotEmpty(map.Rows);
+        Assert.NotEmpty(map.Notes);
+        Assert.NotNull(Assert.Single(map.Exits).Location);
+        map.Stop();
+
+        map.Start();
+        Assert.Equal(2, cleared);
+        Assert.Empty(map.Rows);
+        // Not Loading (no progress bar or "Loading location data…"), and no list.
+        Assert.Equal(MapPhase.NotConnected, map.Phase);
+        Assert.Null(map.Progress);
+        Assert.Null(map.Message);
+        Assert.Null(map.Detail);
+        Assert.Null(map.Retry);
+        Assert.Empty(map.Notes);
+        // The exit row stays (no layout jump), its place unknown again.
+        Assert.Equal(new ExitRowView("iPhone", null), Assert.Single(map.Exits));
+        // And the new run's frames are heard.
+        core.Raise(Samples.Event("map_progress_live.json"));
+        Assert.Equal(MapPhase.Live, map.Phase);
+        Assert.Single(map.Rows);
+    }
+
     [Fact]
     public void Start_and_stop_send_their_commands()
     {

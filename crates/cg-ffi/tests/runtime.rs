@@ -1876,9 +1876,13 @@ async fn the_map_refreshes_until_it_is_stopped() {
     let rt = Runtime::start(config(&svc, dir.path()), sink);
     let id = rt.send(Command::MapStart);
     assert_eq!(reply_of(&events, id).await, ReplyResult::done());
-    // The page at once (loading), then the service's answer: no session.
-    wait_for(&events, |e| map_phase(e) == Some(MapPhase::Loading)).await;
+    // With the database on disk, no Loading (spec §14): the first page is the service's answer,
+    // no session.
     wait_for(&events, |e| map_phase(e) == Some(MapPhase::NotConnected)).await;
+    assert_eq!(
+        count(&events, |e| map_phase(e) == Some(MapPhase::Loading)),
+        0
+    );
     assert!(svc.requests().contains(&Request::Destinations));
     // And again a refresh later.
     let seen = count(&events, |e| map_phase(e) == Some(MapPhase::NotConnected));

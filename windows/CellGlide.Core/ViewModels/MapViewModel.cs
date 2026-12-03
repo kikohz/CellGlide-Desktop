@@ -11,7 +11,10 @@ namespace CellGlide.Core.ViewModels;
 /// </summary>
 public sealed class MapViewModel : CoreViewModel
 {
-    MapPhase _phase = MapPhase.Loading;
+    /// <summary>Before the first frame: a phase that shows no list, no progress and no message (see <see cref="Start"/>).</summary>
+    const MapPhase Blank = MapPhase.NotConnected;
+
+    MapPhase _phase = Blank;
     float? _progress;
     string _title = "";
     string _exitsTitle = "";
@@ -32,6 +35,12 @@ public sealed class MapViewModel : CoreViewModel
 
     /// <summary>The globe's data for every frame: <see cref="GlobeData"/> as JSON (snake_case, as the core writes it).</summary>
     public event Action<string>? GlobeJson;
+
+    /// <summary>
+    /// A new run starts (<see cref="Start"/>): the last one's globe data, highlight and focus must not be shown or
+    /// sent to a page again (GlobeLink.ForgetPlaces).
+    /// </summary>
+    public event Action? GlobeCleared;
 
     /// <summary>The page asks the globe to emphasise this place (null: none). Nothing is sent to the core.</summary>
     public event Action<string?>? HighlightRequested;
@@ -124,9 +133,21 @@ public sealed class MapViewModel : CoreViewModel
     /// <summary>The places, in the frame's order; an item keeps its identity while its id is in the frames.</summary>
     public ObservableCollection<MapRowItem> Rows { get; } = [];
 
-    /// <summary>The page opened (or Try Again): listen, then ask the core for frames.</summary>
+    /// <summary>
+    /// The page opened (or Try Again): forget the last run's frame, listen, then ask the core for frames. Until the
+    /// first one comes the page shows nothing stale: no rows, no notes, no message, no exit location, no globe data.
+    /// </summary>
     public void Start()
     {
+        Rows.Clear();
+        Phase = Blank;
+        Progress = null;
+        Notes = [];
+        Message = null;
+        Detail = null;
+        Retry = null;
+        Exits = [.. Exits.Select(e => e with { Location = null })];
+        GlobeCleared?.Invoke();
         Hub.MapProgress -= OnProgress;
         Hub.MapProgress += OnProgress;
         _ = RunAsync(new MapStartCommand());
@@ -160,7 +181,7 @@ public sealed class MapViewModel : CoreViewModel
         Credit = view.Credit;
         CreditUrl = view.CreditUrl;
         WebviewMissing = view.WebviewMissing;
-        // A Loading frame with no places (the first one, even with a database on disk) leaves the list as it is.
+        // A Loading frame with no places (only while the location data downloads) leaves the list as it is.
         if (view.Phase != MapPhase.Loading || view.Rows.Count > 0)
         {
             ApplyRows(view.Rows);

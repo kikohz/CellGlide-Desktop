@@ -176,7 +176,8 @@ pub(crate) fn map(state: MapState<'_>, tz: &TimeZone) -> MapView {
         }
         MapState::Unreachable(why) => {
             view.phase = MapPhase::NotConnected;
-            view.message = message("map.not_connected");
+            // The service, not the iPhone, is what is missing: as the tray says it.
+            view.message = message("gui.service_gone");
             view.detail = Some(why.to_string());
         }
         MapState::Ready(located) => ready(&mut view, located, tz),
@@ -414,12 +415,13 @@ pub(crate) mod tests {
         assert_eq!(v.phase, MapPhase::NotConnected);
         assert_eq!(v.message, Some(tr("map.not_connected", &[])));
         assert_eq!(v.detail, None);
-        // The service out of reach: the same, saying why.
+        // The service out of reach: the same phase, saying that the service is missing, and why.
         let v = map(
             MapState::Unreachable("The service is not running"),
             &TimeZone::UTC,
         );
         assert_eq!(v.phase, MapPhase::NotConnected);
+        assert_eq!(v.message.as_deref(), Some("The CellGlide service stopped"));
         assert_eq!(v.detail.as_deref(), Some("The service is not running"));
     }
 

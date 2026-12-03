@@ -62,19 +62,25 @@ pub(crate) fn start(context: &Context) -> ReplyResult {
         old.cancel();
     }
     let context = context.clone();
-    tokio::spawn(async move {
-        let run = AssertUnwindSafe(run(&context, &cancel)).catch_unwind();
-        let ended = tokio::select! {
-            () = cancel.cancelled() => None,
-            ended = run => Some(ended),
-        };
-        if let Some(Err(payload)) = ended {
-            context.events.emit(Event::Fault {
-                message: panic_message(&*payload),
-            });
-        }
-    });
+    tokio::spawn(async move { guarded(&context, &cancel, run(&context, &cancel)).await });
     ReplyResult::done()
+}
+
+/// Runs `run` until it ends or `cancel`. A panic is a `Fault`, and the page then shows `Failed`
+/// with its Try Again, rather than staying on its last frame.
+async fn guarded(context: &Context, cancel: &CancellationToken, run: impl Future<Output = ()>) {
+    let run = AssertUnwindSafe(run).catch_unwind();
+    let ended = tokio::select! {
+        () = cancel.cancelled() => None,
+        ended = run => Some(ended),
+    };
+    if let Some(Err(payload)) = ended {
+        context.events.emit(Event::Fault {
+            message: panic_message(&*payload),
+        });
+        let view = views::map(MapState::Failed, &TimeZone::system());
+        show(context, cancel, view);
+    }
 }
 
 /// `Command::MapStop`: the page closed. Ends the run and drops what it knew (its rates).
@@ -99,7 +105,8 @@ fn show(context: &Context, cancel: &CancellationToken, view: MapView) {
 async fn run(context: &Context, cancel: &CancellationToken) {
     let config = &context.config;
     let tz = TimeZone::system();
-    show(context, cancel, views::map(MapState::Loading(0.0), &tz));
+    // No frame before the database is open: with one on disk the first frame is the service's
+    // answer; only a download (none on disk, or it is damaged) shows `Loading`, through `progress`.
     let opened = open(
         &config.geoip_target,
         &config.geoip_dir,
@@ -166,8 +173,16 @@ async fn run(context: &Context, cancel: &CancellationToken) {
                     &tz,
                 )
             }
-            Asked::NoAccess => views::map(MapState::NoAccess, &tz),
-            Asked::Unreachable(why) => views::map(MapState::Unreachable(&why), &tz),
+            // The service may restart meanwhile, its session codes counting from 1 again: what
+            // was known must not become the baseline of a new session that has an old code.
+            Asked::NoAccess => {
+                locator.forget();
+                views::map(MapState::NoAccess, &tz)
+            }
+            Asked::Unreachable(why) => {
+                locator.forget();
+                views::map(MapState::Unreachable(&why), &tz)
+            }
         };
         show(context, cancel, view);
     }
@@ -210,6 +225,11 @@ pub(crate) struct Locator {
 }
 
 impl Locator {
+    /// Drops the session and its rates: the next snapshot starts over, whatever its code.
+    pub(crate) fn forget(&mut self) {
+        *self = Locator::default();
+    }
+
     /// The busiest places of `snapshot` with their rates as of `now`, and where its exit is.
     pub(crate) fn locate(
         &mut self,
@@ -599,6 +619,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn download_flow_reports_no_progress_with_a_database_on_disk() {
+        let dir = dir_with_database();
+        let fake = Fake::publishing(202610, false).await;
+        let mut heard = Vec::new();
+        let opened = open(&fake.target, dir.path(), SystemTime::now(), |progress| {
+            heard.push(progress)
+        })
+        .await;
+        assert!(matches!(opened, Opened::Ready { .. }), "{opened:?}");
+        assert!(heard.is_empty(), "no Loading frame: {heard:?}");
+    }
+
+    #[tokio::test]
     async fn download_flow_asks_nothing_when_no_check_is_due() {
         let dir = dir_with_database();
         let now = SystemTime::now();
@@ -732,6 +765,152 @@ mod tests {
             start + Duration::from_secs(6),
         );
         assert_eq!(v.globe.places[0].download_rate, 2_000.0);
+    }
+
+    #[test]
+    fn forgetting_starts_a_session_with_an_old_code_over() {
+        let _g = en();
+        let start = Instant::now();
+        let later = start + Duration::from_secs(2);
+        let before = snapshot(1, "2026-10-30T08:00:00Z", 1_000);
+        // The service went away and came back: its session 1 is a new one, with fewer bytes or
+        // more, and nothing to compare with.
+        let after = snapshot(1, "2026-10-30T09:30:00Z", 5_000);
+        let mut kept = Locator::default();
+        view(&before, &mut kept, start);
+        let v = view(&after, &mut kept, later);
+        assert_eq!(v.phase, MapPhase::Live, "without forgetting, a rate");
+        let mut forgot = Locator::default();
+        view(&before, &mut forgot, start);
+        forgot.forget();
+        let v = view(&after, &mut forgot, later);
+        assert_eq!(v.phase, MapPhase::Idle);
+        assert!(
+            v.globe
+                .places
+                .iter()
+                .all(|p| p.upload_rate == 0.0 && p.download_rate == 0.0)
+        );
+        assert_eq!(
+            v.since_note.as_deref(),
+            Some("Showing totals since you connected at 09:30.")
+        );
+    }
+
+    /// A runtime that reaches no service (its pipe or socket named after `tag`), with the
+    /// database in `geoip_dir`, and the events it sends.
+    fn offline(
+        tag: &str,
+        geoip_dir: &Path,
+    ) -> (
+        crate::runtime::Runtime,
+        Arc<Mutex<Vec<Event>>>,
+        tempfile::TempDir,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        let endpoint = cg_ipc::Endpoint::Unix(dir.path().join("nobody.sock"));
+        #[cfg(windows)]
+        let endpoint = cg_ipc::Endpoint::Pipe(format!(
+            "{}ffi-map-{tag}-{}",
+            cg_ipc::TEST_PIPE_PREFIX,
+            std::process::id()
+        ));
+        #[cfg(unix)]
+        let _ = tag;
+        let config = crate::runtime::Config {
+            endpoint,
+            prefs_path: dir.path().join("prefs.json"),
+            history_path: dir.path().join("speedtests.json"),
+            download_dir: None,
+            // Never asked: the tests' databases are checked already, or the run panics first.
+            geoip_target: Target {
+                host: "127.0.0.1".into(),
+                port: 9,
+                tls: false,
+            },
+            geoip_dir: geoip_dir.to_path_buf(),
+            ..crate::runtime::Config::production()
+        };
+        let events: Arc<Mutex<Vec<Event>>> = Arc::default();
+        let kept = events.clone();
+        let rt =
+            crate::runtime::Runtime::start(config, Box::new(move |e| kept.lock().unwrap().push(e)));
+        (rt, events, dir)
+    }
+
+    fn wait_until(events: &Mutex<Vec<Event>>, pred: impl Fn(&[Event]) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !pred(&events.lock().unwrap()) {
+            assert!(Instant::now() < deadline, "{:#?}", events.lock().unwrap());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn phases(events: &[Event]) -> Vec<MapPhase> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::MapProgress { view } => Some(view.phase),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Spec §14: with a database on disk the page never shows `Loading`, not even for a moment.
+    #[test]
+    fn with_a_database_on_disk_the_first_frame_is_not_loading() {
+        let dir = dir_with_database();
+        store::mark_checked(dir.path(), SystemTime::now()).unwrap();
+        let (rt, events, _home) = offline("on-disk", dir.path());
+        rt.send(crate::api::Command::MapStart);
+        wait_until(&events, |e| !phases(e).is_empty());
+        rt.send(crate::api::Command::MapStop);
+        let first = phases(&events.lock().unwrap())[0];
+        assert_eq!(first, MapPhase::NotConnected, "the service out of reach");
+        rt.shutdown();
+    }
+
+    /// A panic in the run is a `Fault`, then a `Failed` page with its Try Again.
+    #[test]
+    fn a_panicking_run_is_a_fault_then_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (rt, events, _home) = offline("panic", dir.path());
+        let context = rt.context().clone();
+        let cancel = CancellationToken::new();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(guarded(&context, &cancel, async {
+                panic!("the map run broke");
+            }));
+        wait_until(&events, |e| !phases(e).is_empty());
+        {
+            let events = events.lock().unwrap();
+            let said: Vec<&Event> = events
+                .iter()
+                .filter(|e| matches!(e, Event::Fault { .. } | Event::MapProgress { .. }))
+                .collect();
+            assert!(
+                matches!(&said[..], [Event::Fault { message }, Event::MapProgress { view }]
+                    if message.contains("the map run broke")
+                        && view.phase == MapPhase::Failed
+                        && view.retry.is_some()),
+                "{said:#?}"
+            );
+        }
+        // Stopped (the page closed) before it ended: nothing at all.
+        events.lock().unwrap().clear();
+        cancel.cancel();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(guarded(&context, &cancel, std::future::pending()));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(phases(&events.lock().unwrap()).is_empty());
+        rt.shutdown();
     }
 
     #[test]

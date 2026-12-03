@@ -49,6 +49,7 @@
 - **更窄时**：地球在上、列表在下，整页滚动。
 - 服务行：彩色圆底的字母图标、服务名、「地区 — iPhone」、本次流量。地点是未识别服务时，显示「未识别」，副标题带最忙的那个地址和「等 N 个地址」（Mac 版的 `address` / `addresses`）。
 - 鼠标悬停某行时，地球转向该地点，它的弧线加粗到 1.6 倍，其他变淡到 0.35（Mac 的 `highlightWidth` / `dimmed`）。
+  > 已改：悬停只高亮、不转动，点击才转向该地点，见 §14「悬停只高亮，点击才转动地球」。
 - 地球可以用鼠标拖动旋转。
 
 ### 3.2 状态
@@ -211,6 +212,8 @@ DestinationsSnapshot {
 
 WebView2 的用户数据目录放在 `%LOCALAPPDATA%\CellGlide\WebView2`，关闭 HTTP 缓存。里面只有 WebView2 自己的运行文件，没有任何访问记录，不违反 §2 的反目标。卸载时随 `%LOCALAPPDATA%\CellGlide` 一起删除。
 
+> 已改：普通卸载保留 `%LOCALAPPDATA%\CellGlide`，只有 `-Purge` 才删除，见 §14「卸载时 `%LOCALAPPDATA%\CellGlide` 不一定删除」。
+
 WebView2 运行时不可用时（极少见，Windows 11 自带），地球位置显示一个静态占位，列表照常工作，并提示「地球需要 Microsoft Edge WebView2 运行时」。
 
 ## 9. 隐私与对外影响
@@ -287,5 +290,6 @@ WebView2 运行时不可用时（极少见，Windows 11 自带），地球位置
 - **悬停只高亮，点击才转动地球（裁定 R6）。** 鼠标悬停某行时只加粗它的弧线、淡化其他弧线（§3.1 初稿写的是悬停时地球转向该地点）；点击该行（或在行上按 Enter、空格）地球才转向它。这和 Mac 版一致。页面消息 `highlight` 只做强调，不改变朝向。
 - **本地已有 IP 库时立即使用，后台检查更新。** 地图直接用本地的 `geoip.bin` 显示，不再先进入「加载」状态；每周最多一次在后台检查 `latest.json`，有新版才下载。只有本地没有库（或库损坏）时才出现「加载」和「失败」状态（§3.2）。更新失败或新库校验不过，旧库保留。
 - **卸载时 `%LOCALAPPDATA%\CellGlide` 不一定删除（更正 §8.2）。** §8.2 写的「卸载时随 `%LOCALAPPDATA%\CellGlide` 一起删除」不准确。以 `packaging/windows/uninstall.ps1` 为准：只有加 `-Purge` 才会删除调用者自己的 `%LOCALAPPDATA%\CellGlide`（包括 `GeoIP` 和 `WebView2` 目录）；普通卸载，包括「设置 → 已安装的应用」里的卸载，保留它。
+- **深浅色随地址传入（补充 §8.2）。** 页面以 `globe.html?dark=1` 或 `?dark=0` 打开，`Assets/Map/theme.js` 在正文之前据此设好背景，`globe.js` 的第一帧也用它的清屏色，浅色下打开不会先闪一下深色；之后的切换仍走 `theme` 消息。WebView2 另外关掉了 SmartScreen 信誉检查（`IsReputationCheckingRequired = false`），并尽量不写崩溃转储（`--disable-breakpad`）；渲染进程崩溃时自动重开地球，每次打开页面最多一次。
 - **基准是 `cg-core` 里的 `#[ignore]` 测试，不是 `benches/`。** `copy_counted` 是 `pub(crate)`，`benches/` 访问不到。运行方式：`cargo test --release -p cg-core -- --ignored relay_throughput --nocapture`。
 - 版本号 1.2.0 已落在 `Cargo.toml` 的 `workspace.package`；C# 和打包脚本的版本号都来自它。

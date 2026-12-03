@@ -13,7 +13,8 @@
 //   host -> page  {"type":"data","exits":[…],"places":[…]}   (cg-ffi's GlobeData, snake_case)
 //                 {"type":"highlight","id":string|null}   (row hovered: emphasis only)
 //                 {"type":"focus","id":string}            (row clicked: the globe turns to it)
-//                 {"type":"theme","dark":bool}
+//                 {"type":"theme","dark":bool}            (a later change; the first comes in the address,
+//                                                          globe.html?dark=0|1, read by theme.js)
 //                 {"type":"motion","reduced":bool}
 //                 {"type":"pause","paused":bool}
 //   page -> host  {"type":"ready"}
@@ -234,7 +235,8 @@ void main() {
   let exits = [], places = [];
   let exitsKey = '[]', placesKey = '[]';
   let highlighted = null;
-  let dark = true, reduced = false, paused = false;
+  // From the address (theme.js), so the first frame is drawn in the right colours; then theme messages.
+  let dark = !document.documentElement.classList.contains('light'), reduced = false, paused = false;
   let phi = 0, theta = 0.25;
   // The globe sways around base from started, so the exit and its arcs stay in front.
   let base = 0, started = nowSeconds();
@@ -390,6 +392,7 @@ void main() {
 
   function applyBackground() {
     const [r, g, b] = dark ? DARK_BACKGROUND : LIGHT_BACKGROUND;
+    document.documentElement.className = dark ? 'dark' : 'light';
     document.body.style.background = `rgb(${r * 255}, ${g * 255}, ${b * 255})`;
   }
 

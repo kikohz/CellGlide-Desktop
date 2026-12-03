@@ -13,7 +13,7 @@ namespace CellGlide.Tests;
 /// </summary>
 public class MapPageTests
 {
-    static readonly string[] MapAssets = ["globe.html", "globe.js", "globe-map.png", "cobe-LICENSE.txt"];
+    static readonly string[] MapAssets = ["globe.html", "theme.js", "globe.js", "globe-map.png", "cobe-LICENSE.txt"];
 
     /// <summary>
     /// The App's build output for this test run's configuration and this machine's architecture has
@@ -292,7 +292,9 @@ public class MapPageTests
             "settings.IsStatusBarEnabled = false;",
             "settings.IsGeneralAutofillEnabled = false;",
             "settings.IsPasswordAutosaveEnabled = false;",
-            "AdditionalBrowserArguments = \"--disk-cache-size=1\"",
+            "AdditionalBrowserArguments = BrowserArguments",
+            "const string BrowserArguments = \"--disk-cache-size=1 --disable-breakpad\";",
+            "settings.IsReputationCheckingRequired = false;",
             "\"CellGlide\", \"WebView2\")",
             "CoreWebView2HostResourceAccessKind.DenyCors",
             "core.AddWebResourceRequestedFilter(\"*\", CoreWebView2WebResourceContext.All);",
@@ -321,6 +323,84 @@ public class MapPageTests
         Assert.DoesNotContain("https://", html);
         Assert.Contains("default-src 'none'", html);
         Assert.Contains("移植自 CellProxy 2ef3edc", js);
+    }
+
+    /// <summary>
+    /// No dark flash in light mode: the page is opened with its theme in the address, which the request filter lets
+    /// through, and the page applies it before its body is parsed and before the first draw.
+    /// </summary>
+    [Fact]
+    public void The_page_is_opened_with_its_theme()
+    {
+        Assert.Equal("https://map.cellglide.invalid/globe.html?dark=1", GlobeLink.PageFor(dark: true));
+        Assert.Equal("https://map.cellglide.invalid/globe.html?dark=0", GlobeLink.PageFor(dark: false));
+        Assert.True(GlobeLink.Allowed(GlobeLink.PageFor(dark: true)));
+        Assert.True(GlobeLink.Allowed(GlobeLink.PageFor(dark: false)));
+
+        var page = Source("Pages", "MapPage.xaml.cs");
+        Assert.Contains("Navigate(GlobeLink.PageFor(ActualTheme != ElementTheme.Light));", page);
+        Assert.DoesNotContain("Navigate(GlobeLink.Page)", page);
+
+        var html = Source("Assets", "Map", "globe.html");
+        var theme = html.IndexOf("<script src=\"theme.js\"></script>", StringComparison.Ordinal);
+        Assert.True(theme >= 0 && theme < html.IndexOf("<style>", StringComparison.Ordinal) && theme < html.IndexOf("<body>", StringComparison.Ordinal));
+        Assert.Contains("html.light, html.light body { background: rgb(245, 245, 247); }", html);
+        Assert.Contains("new URLSearchParams(location.search).get('dark') === '0' ? 'light' : 'dark'", Source("Assets", "Map", "theme.js"));
+        var js = Source("Assets", "Map", "globe.js");
+        // The clear colour of the first frame follows the same class; later theme messages keep it in step.
+        Assert.Contains("let dark = !document.documentElement.classList.contains('light')", js);
+        Assert.Contains("document.documentElement.className = dark ? 'dark' : 'light';", Body(js, "function applyBackground()"));
+        Assert.Contains("case 'theme':", js);
+    }
+
+    /// <summary>A reopened page (or Try Again) gets no globe data, highlight or focus from the last run.</summary>
+    [Fact]
+    public void A_new_run_sends_no_stale_globe_data()
+    {
+        var core = new FakeCore();
+        var map = new MapViewModel(new EventHub(core, new InlineDispatcher()));
+        var sent = new List<string>();
+        var link = new GlobeLink(sent.Add);
+        // As MapPage wires them.
+        map.GlobeJson += link.SetData;
+        map.GlobeCleared += link.ForgetPlaces;
+        map.HighlightRequested += link.SetHighlight;
+        map.FocusRequested += link.SetFocus;
+        link.SetTheme(false);
+        map.Start();
+        core.Raise(Samples.Event("map_progress_live.json"));
+        map.Highlight("phone|microsoft|California, US");
+        map.Focus("phone|microsoft|California, US");
+        map.Stop();
+
+        // Opened again: the run starts, then a new page says ready before the first frame.
+        map.Start();
+        link.Reset();
+        link.Ready();
+        Assert.Equal([GlobeLink.Theme(false)], sent);
+        Assert.Empty(map.Rows);
+        // The new run's first frame goes out as it comes.
+        core.Raise(Samples.Event("map_progress_not_connected.json"));
+        Assert.Equal(2, sent.Count);
+        Assert.StartsWith("""{"type":"data",""", sent[1]);
+        Assert.Contains("map.GlobeCleared += _link.ForgetPlaces;", Source("Pages", "MapPage.xaml.cs"));
+    }
+
+    /// <summary>A crashed globe is made again once per page open, from the page's own dispatcher, and not in a loop.</summary>
+    [Fact]
+    public void A_crashed_globe_is_reopened_once()
+    {
+        var page = Source("Pages", "MapPage.xaml.cs");
+        Assert.Contains("web.CoreWebView2.ProcessFailed += (_, e) => OnProcessFailed(generation, e.ProcessFailedKind);", page);
+        var failed = Body(page, "void OnProcessFailed(");
+        Assert.Contains("generation != _generation", failed);
+        Assert.Contains("var again = !_reopened;", failed);
+        Assert.Contains("_reopened = true;", failed);
+        Assert.Contains("DispatcherQueue.TryEnqueue(", failed);
+        Assert.Contains("OpenGlobe();", failed);
+        Assert.Contains("CloseGlobe();", failed);
+        // Each page open allows one again.
+        Assert.Matches(@"case RefreshChange\.Start:\s+_reopened = false;", page);
     }
 
     /// <summary>The globe's numbers are the Mac's (constraints: globe).</summary>

@@ -23,8 +23,8 @@ namespace CellGlide.App.Pages;
 /// Assets\Map\globe.html in a WebView2 that is made when the page comes on screen and closed when it goes
 /// (Unloaded, the window minimised or hidden to the tray), together with the view model's Start and Stop.
 /// <para>
-/// The WebView2 is locked down: its own user data folder (%LOCALAPPDATA%\CellGlide\WebView2) with no HTTP cache,
-/// the app's Assets\Map folder as https://map.cellglide.invalid/ and every request or navigation anywhere else
+/// The WebView2 is locked down: its own user data folder (%LOCALAPPDATA%\CellGlide\WebView2) with no HTTP cache
+/// and (best effort) no crash dumps, no SmartScreen reputation checks, the app's Assets\Map folder as https://map.cellglide.invalid/ and every request or navigation anywhere else
 /// refused, no developer tools, context menu, zoom, status bar, autofill, password saving, accelerator keys,
 /// script dialogs, new windows, downloads or permissions. It hears only <see cref="GlobeLink"/>'s messages.
 /// </para>
@@ -34,6 +34,13 @@ public sealed partial class MapPage : Page
     /// <summary>A minimise does not always raise a size change: the window is looked at this often while shown.</summary>
     static readonly TimeSpan WatchEvery = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// No HTTP cache, and (best effort) no crash dumps: a renderer's minidump could hold place ids, and nothing about
+    /// destinations may reach the disk. <c>--disable-breakpad</c> is the switch the WebView2 runtime (msedge.dll)
+    /// knows; <c>--disable-crash-reporter</c> is not in it, so it is not passed.
+    /// </summary>
+    const string BrowserArguments = "--disk-cache-size=1 --disable-breakpad";
+
     readonly MainWindow _window;
     readonly HistoryRefreshGate _gate = new();
     readonly GlobeLink _link;
@@ -42,6 +49,8 @@ public sealed partial class MapPage : Page
     WebView2? _web;
     /// <summary>Bumped whenever the globe is opened or closed, so an open still on its way gives up.</summary>
     int _generation;
+    /// <summary>The globe has been made again after a crash since the page opened (at most once).</summary>
+    bool _reopened;
     bool _pageShown;
     string? _hovered;
     IReadOnlyList<ExitRowView>? _exits;
@@ -55,6 +64,7 @@ public sealed partial class MapPage : Page
         _link = new GlobeLink(Post);
         map.PropertyChanged += OnChanged;
         map.GlobeJson += _link.SetData;
+        map.GlobeCleared += _link.ForgetPlaces;
         map.HighlightRequested += _link.SetHighlight;
         map.FocusRequested += _link.SetFocus;
         map.Rows.CollectionChanged += OnRowsChanged;
@@ -133,6 +143,7 @@ public sealed partial class MapPage : Page
         switch (_gate.Set(_pageShown, _window.IsShown, _window.IsMinimised))
         {
             case RefreshChange.Start:
+                _reopened = false;
                 Map.Start();
                 OpenGlobe();
                 break;
@@ -165,7 +176,7 @@ public sealed partial class MapPage : Page
         {
             // Throws when the runtime is not installed.
             _ = CoreWebView2Environment.GetAvailableBrowserVersionString();
-            var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--disk-cache-size=1" };
+            var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = BrowserArguments };
             var environment = await CoreWebView2Environment.CreateWithOptionsAsync("", UserDataFolder(), options);
             if (generation != _generation)
             {
@@ -178,7 +189,8 @@ public sealed partial class MapPage : Page
             }
             LockDown(web.CoreWebView2, environment);
             Missing.Visibility = Visibility.Collapsed;
-            web.CoreWebView2.Navigate(GlobeLink.Page);
+            web.CoreWebView2.ProcessFailed += (_, e) => OnProcessFailed(generation, e.ProcessFailedKind);
+            web.CoreWebView2.Navigate(GlobeLink.PageFor(ActualTheme != ElementTheme.Light));
         }
         catch (Exception e)
         {
@@ -205,6 +217,42 @@ public sealed partial class MapPage : Page
         }
     }
 
+    /// <summary>
+    /// The globe's browser or renderer went away (crashed, killed, or hung): the WebView2 is closed and made again,
+    /// once per page open (<see cref="_reopened"/>), so a globe that keeps failing does not loop. After that the globe
+    /// stays closed until the page opens again; the list works either way. Other processes (GPU, utility) come back
+    /// by themselves.
+    /// </summary>
+    void OnProcessFailed(int generation, CoreWebView2ProcessFailedKind kind)
+    {
+        if (generation != _generation
+            || kind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited
+                or CoreWebView2ProcessFailedKind.RenderProcessExited
+                or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive))
+        {
+            return;
+        }
+        Debug.WriteLine("CellGlide: map: WebView2 process failed: " + kind);
+        var again = !_reopened;
+        _reopened = true;
+        // Not from inside the WebView2's own event.
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (generation != _generation)
+            {
+                return;
+            }
+            if (again)
+            {
+                OpenGlobe();
+            }
+            else
+            {
+                CloseGlobe();
+            }
+        });
+    }
+
     static string UserDataFolder() =>
         System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CellGlide", "WebView2");
 
@@ -223,6 +271,8 @@ public sealed partial class MapPage : Page
         settings.AreHostObjectsAllowed = false;
         settings.IsSwipeNavigationEnabled = false;
         settings.IsBuiltInErrorPageEnabled = false;
+        // No SmartScreen lookups: the page is the app's own, and nothing but the GeoIP download may reach the network.
+        settings.IsReputationCheckingRequired = false;
         settings.IsScriptEnabled = true;
         settings.IsWebMessageEnabled = true;
         core.SetVirtualHostNameToFolderMapping(
