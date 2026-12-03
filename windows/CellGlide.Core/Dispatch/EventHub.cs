@@ -36,6 +36,7 @@ public sealed class EventHub : IDisposable
     public event Action<string>? PhonePlugged;
     public event Action<SpeedView>? SpeedProgress;
     public event Action<LeakView>? LeakProgress;
+    public event Action<MapView>? MapProgress;
     public event Action<Prefs>? PrefsChanged;
     public event Action<string>? Fault;
 
@@ -171,6 +172,9 @@ public sealed class EventHub : IDisposable
                 break;
             case LeakProgressEvent e:
                 LeakProgress?.Invoke(e.View);
+                break;
+            case MapProgressEvent e:
+                MapProgress?.Invoke(e.View);
                 break;
             case PrefsEvent e:
                 PrefsChanged?.Invoke(e.Prefs);

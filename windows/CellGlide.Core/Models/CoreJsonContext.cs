@@ -14,6 +14,7 @@ namespace CellGlide.Core.Models;
     AllowOutOfOrderMetadataProperties = true)]
 [JsonSerializable(typeof(Command))]
 [JsonSerializable(typeof(CoreEvent))]
+[JsonSerializable(typeof(GlobeData))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 public sealed partial class CoreJsonContext : JsonSerializerContext;
 
