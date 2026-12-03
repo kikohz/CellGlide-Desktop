@@ -3,6 +3,7 @@
 
 pub mod battery;
 pub mod controller;
+pub mod destinations;
 pub mod doh;
 mod error;
 pub mod exit_check;
