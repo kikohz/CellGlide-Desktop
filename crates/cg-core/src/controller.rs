@@ -2349,8 +2349,8 @@ impl Actor {
                 let _ = tx.send(Event::Ended(generation)).await;
             });
         }
-        let forwarder = Forwarder::start(phone.clone()).await?;
-        let checks = Forwarder::start(phone.clone()).await?;
+        let forwarder = Forwarder::start(phone.clone(), None).await?;
+        let checks = Forwarder::start(phone.clone(), None).await?;
         if !self.config.exit_probe.check(checks.port()).await {
             return Err(CoreError::NoExit);
         }

@@ -2,11 +2,14 @@
 //! phone's SOCKS port; UDP ASSOCIATE is turned into the phone's udp-over-usb-v1.
 
 use crate::Result;
+use crate::destinations::SessionMap;
+use crate::destinations::relay::copy_counted;
 use crate::mux::MuxStream;
 use crate::phone::Phone;
 use crate::udp_bridge;
 use cg_protocol::phone::port;
-use cg_protocol::socks::address_rest_len;
+use cg_protocol::socks::{address_rest_len, parse_address};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
@@ -27,11 +30,17 @@ pub struct Forwarder {
 }
 
 impl Forwarder {
-    pub async fn start(phone: Phone) -> Result<Forwarder> {
-        Forwarder::start_with(phone, HANDSHAKE_TIMEOUT).await
+    /// `session` is where this forwarder's traffic is counted; `None` (the health checks'
+    /// forwarder) counts nothing and learns no names.
+    pub async fn start(phone: Phone, session: Option<Arc<SessionMap>>) -> Result<Forwarder> {
+        Forwarder::start_with(phone, HANDSHAKE_TIMEOUT, session).await
     }
 
-    pub async fn start_with(phone: Phone, handshake_timeout: Duration) -> Result<Forwarder> {
+    pub async fn start_with(
+        phone: Phone,
+        handshake_timeout: Duration,
+        session: Option<Arc<SessionMap>>,
+    ) -> Result<Forwarder> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let port = listener.local_addr()?.port();
         let cancel = CancellationToken::new();
@@ -52,13 +61,14 @@ impl Forwarder {
                     continue;
                 };
                 let phone = phone.clone();
+                let session = session.clone();
                 let token = token.clone();
                 tokio::spawn(async move {
                     let _slot = slot;
                     let _ = client.set_nodelay(true);
                     tokio::select! {
                         _ = token.cancelled() => {}
-                        _ = handle(client, phone, handshake_timeout) => {}
+                        _ = handle(client, phone, handshake_timeout, session) => {}
                     }
                 });
             }
@@ -100,7 +110,12 @@ struct Request {
     address: Vec<u8>,
 }
 
-async fn handle(mut client: TcpStream, phone: Phone, handshake_timeout: Duration) -> Result<()> {
+async fn handle(
+    mut client: TcpStream,
+    phone: Phone,
+    handshake_timeout: Duration,
+    session: Option<Arc<SessionMap>>,
+) -> Result<()> {
     let negotiated = tokio::time::timeout(handshake_timeout, negotiate(&mut client, &phone)).await;
     let Ok(negotiated) = negotiated else {
         return Ok(()); // Idle client: dropping it frees the slot.
@@ -115,11 +130,20 @@ async fn handle(mut client: TcpStream, phone: Phone, handshake_timeout: Duration
     };
     // No timeout from here on: forwarding lasts as long as both sides want it.
     if header[1] == 3 {
-        return udp_bridge::associate(client, peer, &address).await;
+        return udp_bridge::associate(client, peer, &address, session.as_deref()).await;
     }
     peer.write_all(&header).await?;
     peer.write_all(&address).await?;
-    tokio::io::copy_bidirectional(&mut client, &mut peer).await?;
+    // The phone's reply is passed on before relaying, so only payload is counted.
+    let mut reply = [0u8; 4];
+    peer.read_exact(&mut reply).await?;
+    let bound = read_address(peer.as_mut(), reply[3]).await?;
+    client.write_all(&[&reply[..], &bound].concat()).await?;
+    // Targets are IP addresses (hev, cg-netstack); a name has nowhere to be counted.
+    let target = parse_address(header[3], &address).ok();
+    let session = session.as_deref().filter(|_| target.is_some());
+    let target = target.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0)));
+    copy_counted(&mut client, &mut peer, target, session).await?;
     Ok(())
 }
 
@@ -189,7 +213,7 @@ mod tests {
         let mux = FakeMux::start().await;
         mux.attach(device("aaaa", 1));
         let fake = FakePhone::start(&mux, options).await;
-        let fwd = Forwarder::start(Phone::usb(mux.endpoint(), device("aaaa", 1)))
+        let fwd = Forwarder::start(Phone::usb(mux.endpoint(), device("aaaa", 1)), None)
             .await
             .unwrap();
         (mux, fake, fwd)
@@ -345,7 +369,7 @@ mod tests {
         mux.attach(device("aaaa", 1));
         let _fake = FakePhone::start(&mux, FakePhoneOptions::default()).await;
         let phone = Phone::usb(mux.endpoint(), device("aaaa", 1));
-        let fwd = Forwarder::start_with(phone, Duration::from_millis(200))
+        let fwd = Forwarder::start_with(phone, Duration::from_millis(200), None)
             .await
             .unwrap();
 
@@ -387,5 +411,306 @@ mod tests {
         drop(fwd);
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+    }
+
+    mod counted {
+        use super::*;
+        use crate::destinations::dns::tests::dns_reply;
+        use crate::destinations::host_peek::tests::client_hello;
+        use crate::destinations::{Names, SessionMap};
+        use cg_map::places::Total;
+        use std::net::IpAddr;
+        use std::time::Instant;
+        use tokio::net::TcpListener;
+
+        async fn setup_counted() -> (FakeMux, FakePhone, Forwarder, Arc<SessionMap>) {
+            let mux = FakeMux::start().await;
+            mux.attach(device("aaaa", 1));
+            let fake = FakePhone::start(&mux, FakePhoneOptions::default()).await;
+            let session = SessionMap::new(1);
+            let fwd = Forwarder::start(
+                Phone::usb(mux.endpoint(), device("aaaa", 1)),
+                Some(session.clone()),
+            )
+            .await
+            .unwrap();
+            (mux, fake, fwd, session)
+        }
+
+        /// A CONNECT through the forwarder, reply read.
+        async fn connect(port: u16, ip: [u8; 4], target_port: u16) -> TcpStream {
+            let mut s = socks_hello(port).await;
+            let [hi, lo] = target_port.to_be_bytes();
+            s.write_all(&[5, 1, 0, 1, ip[0], ip[1], ip[2], ip[3], hi, lo])
+                .await
+                .unwrap();
+            let mut reply = [0u8; 10];
+            s.read_exact(&mut reply).await.unwrap();
+            assert_eq!(reply[1], 0);
+            s
+        }
+
+        /// Ends the client's side and waits for the forwarder to close it in turn.
+        async fn finish(mut s: TcpStream) {
+            s.shutdown().await.unwrap();
+            let mut rest = Vec::new();
+            tokio::time::timeout(Duration::from_secs(2), s.read_to_end(&mut rest))
+                .await
+                .expect("closed by the forwarder")
+                .unwrap();
+        }
+
+        fn totals(session: &SessionMap) -> Vec<Total> {
+            session.ledger.totals(&session.names, Instant::now())
+        }
+
+        fn host(names: &Names, ip: &str) -> Option<String> {
+            names.host(ip.parse::<IpAddr>().unwrap(), Instant::now())
+        }
+
+        async fn eventually(what: &str, check: impl Fn() -> bool) {
+            for _ in 0..100 {
+                if check() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("timed out waiting for {what}");
+        }
+
+        fn bytes_of(session: &SessionMap, address: &str) -> Option<(u64, u64)> {
+            totals(session)
+                .iter()
+                .find(|t| t.address == address)
+                .map(|t| (t.uploaded, t.downloaded))
+        }
+
+        /// A phone SOCKS port that takes 1000 bytes and answers with 3000, then closes.
+        async fn uneven_phone(mux: &FakeMux) {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            mux.route(port::SOCKS, listener.local_addr().unwrap());
+            tokio::spawn(async move {
+                while let Ok((mut s, _)) = listener.accept().await {
+                    tokio::spawn(async move {
+                        let mut greeting = [0u8; 3];
+                        s.read_exact(&mut greeting).await.unwrap();
+                        s.write_all(&[5, 0]).await.unwrap();
+                        let mut request = [0u8; 10];
+                        s.read_exact(&mut request).await.unwrap();
+                        s.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
+                        let mut upload = vec![0u8; 1000];
+                        s.read_exact(&mut upload).await.unwrap();
+                        s.write_all(&[7u8; 3000]).await.unwrap();
+                    });
+                }
+            });
+        }
+
+        async fn associate(port: u16) -> (TcpStream, UdpSocket, u16) {
+            let mut control = socks_hello(port).await;
+            control
+                .write_all(&[5, 3, 0, 1, 0, 0, 0, 0, 0, 0])
+                .await
+                .unwrap();
+            let mut reply = [0u8; 10];
+            control.read_exact(&mut reply).await.unwrap();
+            assert_eq!(reply[1], 0);
+            let relay = u16::from_be_bytes([reply[8], reply[9]]);
+            let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            crate::udp::ignore_icmp_reset(&client).unwrap();
+            (control, client, relay)
+        }
+
+        /// Sends one SOCKS UDP datagram and waits for its echo.
+        async fn round_trip(client: &UdpSocket, relay: u16, datagram: &[u8]) {
+            client
+                .send_to(datagram, ("127.0.0.1", relay))
+                .await
+                .unwrap();
+            let mut buf = vec![0u8; 65535];
+            let n = tokio::time::timeout(Duration::from_secs(2), client.recv(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(&buf[..n], datagram);
+        }
+
+        #[tokio::test]
+        async fn tcp_relay_counts_both_ways() {
+            let (mux, _p, fwd, session) = setup_counted().await;
+            uneven_phone(&mux).await;
+            let mut s = connect(fwd.port(), [192, 0, 2, 10], 443).await;
+            s.write_all(&[1u8; 1000]).await.unwrap();
+            let mut down = vec![0u8; 3000];
+            s.read_exact(&mut down).await.unwrap();
+            finish(s).await;
+            eventually("the connection's totals", || {
+                bytes_of(&session, "192.0.2.10") == Some((1000, 3000))
+            })
+            .await;
+            assert_eq!(totals(&session).len(), 1);
+        }
+
+        #[tokio::test]
+        async fn first_bytes_are_forwarded_unchanged_and_at_once() {
+            let (_m, _p, fwd, session) = setup_counted().await;
+            let mut s = connect(fwd.port(), [192, 0, 2, 11], 443).await;
+            let hello = client_hello(Some("www.example.com"), 0);
+            s.write_all(&hello).await.unwrap();
+            // The fake phone echoes: what comes back is exactly what it received.
+            let mut echoed = vec![0u8; hello.len()];
+            tokio::time::timeout(Duration::from_secs(1), s.read_exact(&mut echoed))
+                .await
+                .expect("forwarded at once, while the connection stays open")
+                .unwrap();
+            assert_eq!(echoed, hello);
+            eventually("the name from the first bytes", || {
+                host(&session.names, "192.0.2.11").as_deref() == Some("www.example.com")
+            })
+            .await;
+            drop(s);
+        }
+
+        #[tokio::test]
+        async fn excluded_connections_are_relayed_but_not_recorded() {
+            let (_m, _p, fwd, session) = setup_counted().await;
+            let mut speed = connect(fwd.port(), [192, 0, 2, 12], 443).await;
+            let hello = client_hello(Some("speed.cloudflare.com"), 0);
+            speed.write_all(&hello).await.unwrap();
+            let mut echoed = vec![0u8; hello.len()];
+            speed.read_exact(&mut echoed).await.unwrap();
+            assert_eq!(echoed, hello);
+            // Well past the 64 KiB a recorded connection would be flushed at.
+            let bulk = vec![3u8; 200 * 1024];
+            speed.write_all(&bulk).await.unwrap();
+            let mut back = vec![0u8; bulk.len()];
+            speed.read_exact(&mut back).await.unwrap();
+            assert_eq!(back, bulk);
+            finish(speed).await;
+
+            // A counted connection after it shows the ledger is being written.
+            let mut other = connect(fwd.port(), [192, 0, 2, 13], 443).await;
+            other.write_all(b"ping").await.unwrap();
+            let mut buf = [0u8; 4];
+            other.read_exact(&mut buf).await.unwrap();
+            finish(other).await;
+            eventually("the counted connection", || {
+                bytes_of(&session, "192.0.2.13") == Some((4, 4))
+            })
+            .await;
+            assert_eq!(bytes_of(&session, "192.0.2.12"), None);
+            assert_eq!(totals(&session).len(), 1);
+        }
+
+        #[tokio::test]
+        async fn port_53_is_not_recorded_and_teaches_names() {
+            let (_m, _p, fwd, session) = setup_counted().await;
+            let (_control, client, relay) = associate(fwd.port()).await;
+            let mut datagram = vec![0, 0, 0, 1, 192, 0, 2, 53, 0, 53];
+            datagram.extend(dns_reply(
+                "api.example.com",
+                None,
+                &["198.51.100.4"],
+                &[],
+                300,
+            ));
+            round_trip(&client, relay, &datagram).await;
+            eventually("the DNS answer's name", || {
+                host(&session.names, "198.51.100.4").as_deref() == Some("api.example.com")
+            })
+            .await;
+
+            // A counted datagram after it shows the ledger is being written.
+            round_trip(&client, relay, &[0, 0, 0, 1, 192, 0, 2, 54, 1, 187, 9]).await;
+            eventually("the counted datagram", || {
+                bytes_of(&session, "192.0.2.54") == Some((1, 1))
+            })
+            .await;
+            assert_eq!(bytes_of(&session, "192.0.2.53"), None);
+        }
+
+        #[tokio::test]
+        async fn udp_counts_per_datagram() {
+            let (_m, _p, fwd, session) = setup_counted().await;
+            let (_control, client, relay) = associate(fwd.port()).await;
+            let header = [0, 0, 0, 1, 192, 0, 2, 20, 1, 187];
+            for size in [100, 250] {
+                let mut datagram = header.to_vec();
+                datagram.extend(vec![5u8; size]);
+                round_trip(&client, relay, &datagram).await;
+            }
+            // Payload only: the SOCKS UDP header is not traffic.
+            eventually("both datagrams each way", || {
+                bytes_of(&session, "192.0.2.20") == Some((350, 350))
+            })
+            .await;
+        }
+
+        #[tokio::test]
+        async fn tcp_port_53_teaches_names() {
+            let (_m, _p, fwd, session) = setup_counted().await;
+            let mut s = connect(fwd.port(), [192, 0, 2, 53], 53).await;
+            let mut stream = Vec::new();
+            for (name, ip) in [
+                ("a.example.com", "198.51.100.1"),
+                ("b.example.com", "198.51.100.2"),
+            ] {
+                let reply = dns_reply(name, None, &[ip], &[], 300);
+                stream.extend((reply.len() as u16).to_be_bytes());
+                stream.extend(reply);
+            }
+            // Split mid-message: the second answer arrives across two chunks.
+            let cut = stream.len() - 7;
+            s.write_all(&stream[..cut]).await.unwrap();
+            let mut echoed = vec![0u8; cut];
+            s.read_exact(&mut echoed).await.unwrap();
+            s.write_all(&stream[cut..]).await.unwrap();
+            let mut rest = vec![0u8; stream.len() - cut];
+            s.read_exact(&mut rest).await.unwrap();
+            eventually("both answers' names", || {
+                host(&session.names, "198.51.100.1").as_deref() == Some("a.example.com")
+                    && host(&session.names, "198.51.100.2").as_deref() == Some("b.example.com")
+            })
+            .await;
+
+            // Past the first 64 KiB nothing more is parsed, only relayed.
+            let filler = vec![0u8; 64 * 1024];
+            s.write_all(&filler).await.unwrap();
+            let mut back = vec![0u8; filler.len()];
+            s.read_exact(&mut back).await.unwrap();
+            let late = dns_reply("late.example.com", None, &["198.51.100.3"], &[], 300);
+            let mut framed = (late.len() as u16).to_be_bytes().to_vec();
+            framed.extend(&late);
+            s.write_all(&framed).await.unwrap();
+            let mut back = vec![0u8; framed.len()];
+            s.read_exact(&mut back).await.unwrap();
+            assert_eq!(back, framed);
+            finish(s).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(host(&session.names, "198.51.100.3"), None);
+            assert!(totals(&session).is_empty());
+        }
+
+        #[tokio::test]
+        async fn checks_forwarder_records_nothing() {
+            let (mux, _p, _fwd, session) = setup_counted().await;
+            let checks = Forwarder::start(Phone::usb(mux.endpoint(), device("aaaa", 1)), None)
+                .await
+                .unwrap();
+            let mut s = connect(checks.port(), [192, 0, 2, 30], 443).await;
+            let hello = client_hello(Some("www.example.com"), 0);
+            s.write_all(&hello).await.unwrap();
+            let mut echoed = vec![0u8; hello.len()];
+            s.read_exact(&mut echoed).await.unwrap();
+            assert_eq!(echoed, hello);
+            finish(s).await;
+
+            let (_control, client, relay) = associate(checks.port()).await;
+            round_trip(&client, relay, &[0, 0, 0, 1, 192, 0, 2, 31, 1, 187, 9]).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(totals(&session).is_empty());
+            assert_eq!(host(&session.names, "192.0.2.30"), None);
+            assert_eq!(session.ledger.started_at(), None);
+        }
     }
 }

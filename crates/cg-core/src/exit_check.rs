@@ -232,7 +232,7 @@ mod tests {
             },
         )
         .await;
-        let fwd = Forwarder::start(Phone::usb(mux.endpoint(), device("aaaa", 1)))
+        let fwd = Forwarder::start(Phone::usb(mux.endpoint(), device("aaaa", 1)), None)
             .await
             .unwrap();
         let started = std::time::Instant::now();

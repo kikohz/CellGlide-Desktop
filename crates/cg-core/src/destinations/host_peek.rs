@@ -106,7 +106,7 @@ fn http(b: &[u8]) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn u16b(v: usize) -> [u8; 2] {
@@ -115,7 +115,7 @@ mod tests {
 
     /// A minimal TLS 1.2-framed ClientHello, optionally with SNI; `padding` adds a
     /// dummy extension so the record can be larger than one TCP segment.
-    fn client_hello(sni: Option<&str>, padding: usize) -> Vec<u8> {
+    pub(crate) fn client_hello(sni: Option<&str>, padding: usize) -> Vec<u8> {
         let mut ext = Vec::new();
         if let Some(sni) = sni {
             let name = sni.as_bytes();

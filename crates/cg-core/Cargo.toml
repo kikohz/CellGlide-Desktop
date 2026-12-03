@@ -16,6 +16,7 @@ testing = ["dep:tempfile"]
 base64.workspace = true
 bytes.workspace = true
 cg-ipc.workspace = true
+cg-map.workspace = true
 cg-protocol.workspace = true
 getrandom.workspace = true
 hkdf.workspace = true

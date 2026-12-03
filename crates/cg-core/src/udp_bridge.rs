@@ -2,13 +2,16 @@
 //! Only the first local sender (and the requested port, when one was given) is served.
 
 use crate::Result;
+use crate::destinations::{SessionMap, excluded};
 use crate::forwarder::read_address;
 use crate::mux::MuxStream;
 use cg_protocol::socks::{
-    REPLY_COMMAND_FAILED, UDP_OVER_USB_REQUEST, encode_frame, udp_associate_reply,
+    REPLY_COMMAND_FAILED, UDP_OVER_USB_REQUEST, encode_frame, parse_udp_datagram,
+    udp_associate_reply,
 };
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::net::{TcpStream, UdpSocket};
 
@@ -16,6 +19,7 @@ pub(crate) async fn associate(
     mut client: TcpStream,
     mut peer: MuxStream,
     request_address: &[u8],
+    session: Option<&SessionMap>,
 ) -> Result<()> {
     let n = request_address.len();
     let requested_port = u16::from_be_bytes([request_address[n - 2], request_address[n - 1]]);
@@ -43,8 +47,8 @@ pub(crate) async fn associate(
         while matches!(client.read(&mut buf).await, Ok(n) if n > 0) {}
     };
     tokio::select! {
-        _ = uplink(udp.clone(), source.clone(), requested_port, phone_w) => {}
-        _ = downlink(udp, source, phone_r) => {}
+        _ = uplink(udp.clone(), source.clone(), requested_port, phone_w, session) => {}
+        _ = downlink(udp, source, phone_r, session) => {}
         _ = control => {}
     }
     Ok(())
@@ -58,6 +62,7 @@ async fn uplink(
     source: Source,
     requested_port: u16,
     mut phone: WriteHalf<MuxStream>,
+    session: Option<&SessionMap>,
 ) -> Result<()> {
     let mut buf = vec![0u8; 65535];
     loop {
@@ -83,6 +88,12 @@ async fn uplink(
         };
         if accepted {
             phone.write_all(&encode_frame(&buf[..len])?).await?;
+            // The header is read for the ledger only, after the datagram went out unchanged.
+            if let Some(session) = session
+                && let Ok((target, payload)) = parse_udp_datagram(&buf[..len])
+            {
+                count(session, target, payload.len(), 0);
+            }
         }
     }
 }
@@ -92,15 +103,40 @@ async fn downlink(
     udp: Arc<UdpSocket>,
     source: Source,
     mut phone: ReadHalf<MuxStream>,
+    session: Option<&SessionMap>,
 ) -> Result<()> {
     loop {
         // Frame length is a big-endian u16, which is what read_u16 reads.
         let len = phone.read_u16().await? as usize;
         let mut payload = vec![0u8; len];
         phone.read_exact(&mut payload).await?;
+        let parsed = session.and_then(|s| Some((s, parse_udp_datagram(&payload).ok()?)));
+        // Learned before the app sees the answer, so its next connection finds the name.
+        if let Some((session, (from, answer))) = parsed
+            && from.port() == 53
+        {
+            session.names.learn_reply(answer, Instant::now());
+        }
         let target = *source.lock().unwrap();
         if let Some(target) = target {
             udp.send_to(&payload, target).await?;
+            if let Some((session, (from, answer))) = parsed {
+                count(session, from, 0, answer.len());
+            }
         }
     }
+}
+
+/// Counts one datagram's payload for `remote`, unless it is DNS.
+fn count(session: &SessionMap, remote: SocketAddr, upload: usize, download: usize) {
+    if excluded(remote.port(), None) {
+        return;
+    }
+    session.ledger.record(
+        remote.ip(),
+        upload as u64,
+        download as u64,
+        &session.names,
+        Instant::now(),
+    );
 }
