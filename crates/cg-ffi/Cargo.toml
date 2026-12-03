@@ -22,6 +22,7 @@ testing = []
 cg-diag.workspace = true
 cg-i18n.workspace = true
 cg-ipc.workspace = true
+cg-map.workspace = true
 cg-tools.workspace = true
 futures.workspace = true
 jiff.workspace = true
@@ -37,5 +38,9 @@ csbindgen.workspace = true
 # The integration tests use the test hooks.
 cg-ffi = { path = ".", features = ["testing"] }
 cg-i18n = { workspace = true, features = ["testing"] }
+# Small IP location databases, packed as the server packs them.
+cg-map = { workspace = true, features = ["testkit"] }
 cg-tools = { workspace = true, features = ["testkit"] }
+flate2.workspace = true
+sha2.workspace = true
 tempfile.workspace = true

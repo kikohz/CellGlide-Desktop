@@ -222,8 +222,11 @@ impl Database {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn build_cgip(
+/// A database file from its parts (regions as country, latitude and longitude in hundredths of a
+/// degree, and name; range starts with their region index), for tests here and in other crates.
+#[doc(hidden)]
+#[cfg(any(test, feature = "testkit"))]
+pub fn build_cgip(
     regions: &[(&str, i16, i16, &str)],
     v4: &[(u32, u16)],
     v6: &[(u64, u16)],

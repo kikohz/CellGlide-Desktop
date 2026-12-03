@@ -9,6 +9,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# `geoip::build_cgip` for other crates' tests.
+testkit = []
+
 [dependencies]
 serde.workspace = true
 flate2.workspace = true

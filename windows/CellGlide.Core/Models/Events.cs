@@ -11,6 +11,7 @@ namespace CellGlide.Core.Models;
 [JsonDerivedType(typeof(PhonePluggedEvent), "phone_plugged")]
 [JsonDerivedType(typeof(SpeedProgressEvent), "speed_progress")]
 [JsonDerivedType(typeof(LeakProgressEvent), "leak_progress")]
+[JsonDerivedType(typeof(MapProgressEvent), "map_progress")]
 [JsonDerivedType(typeof(PrefsEvent), "prefs")]
 [JsonDerivedType(typeof(FaultEvent), "fault")]
 public abstract record CoreEvent;
@@ -28,6 +29,9 @@ public sealed record PhonePluggedEvent(string Serial) : CoreEvent;
 public sealed record SpeedProgressEvent(SpeedView View) : CoreEvent;
 
 public sealed record LeakProgressEvent(LeakView View) : CoreEvent;
+
+/// <summary>The destination map, while its page is open (<see cref="MapStartCommand"/>).</summary>
+public sealed record MapProgressEvent(MapView View) : CoreEvent;
 
 /// <summary>The preferences changed.</summary>
 public sealed record PrefsEvent(Prefs Prefs) : CoreEvent;

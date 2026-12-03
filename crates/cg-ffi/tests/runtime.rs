@@ -1836,3 +1836,115 @@ async fn each_wireless_command_reaches_the_service() {
     rt.shutdown();
     rt2.shutdown();
 }
+
+/// A GeoIP directory under `dir` with a database already there and checked today: the map
+/// asks no server.
+fn checked_database(dir: &Path) {
+    let geoip = dir.join("GeoIP");
+    std::fs::create_dir_all(&geoip).unwrap();
+    let database = cg_map::geoip::build_cgip(&[], &[], &[], 202610);
+    std::fs::write(geoip.join("geoip.bin"), database).unwrap();
+    cg_map::store::mark_checked(&geoip, std::time::SystemTime::now()).unwrap();
+}
+
+/// Waits (5 s at most) for more than `seen` events matching `pred`.
+async fn more_than(events: &Collected, seen: usize, pred: impl Fn(&Event) -> bool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while count(events, &pred) <= seen {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no new event after {seen}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn map_phase(event: &Event) -> Option<cellglide_native::views::MapPhase> {
+    match event {
+        Event::MapProgress { view } => Some(view.phase),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn the_map_refreshes_until_it_is_stopped() {
+    use cellglide_native::views::MapPhase;
+    let svc = FakeService::start(Replies::default()).await;
+    let dir = tempfile::tempdir().unwrap();
+    checked_database(dir.path());
+    let (sink, events) = collect();
+    let rt = Runtime::start(config(&svc, dir.path()), sink);
+    let id = rt.send(Command::MapStart);
+    assert_eq!(reply_of(&events, id).await, ReplyResult::done());
+    // The page at once (loading), then the service's answer: no session.
+    wait_for(&events, |e| map_phase(e) == Some(MapPhase::Loading)).await;
+    wait_for(&events, |e| map_phase(e) == Some(MapPhase::NotConnected)).await;
+    assert!(svc.requests().contains(&Request::Destinations));
+    // And again a refresh later.
+    let seen = count(&events, |e| map_phase(e) == Some(MapPhase::NotConnected));
+    more_than(&events, seen, |e| {
+        map_phase(e) == Some(MapPhase::NotConnected)
+    })
+    .await;
+    let id = rt.send(Command::MapStop);
+    assert_eq!(reply_of(&events, id).await, ReplyResult::done());
+    let stopped = count(&events, |e| map_phase(e).is_some());
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert_eq!(count(&events, |e| map_phase(e).is_some()), stopped);
+    // Nothing was downloaded, and nothing but the database is in its directory.
+    let mut names: Vec<String> = std::fs::read_dir(dir.path().join("GeoIP"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["checked", "geoip.bin"]);
+    rt.shutdown();
+}
+
+#[tokio::test]
+async fn a_read_only_client_is_told_the_map_is_not_for_it() {
+    use cellglide_native::views::MapPhase;
+    let svc = FakeService::start(Replies {
+        destinations: cg_ipc::Response::Error {
+            reason: cg_ipc::Reason::NotAllowed,
+        },
+        ..Replies::default()
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    checked_database(dir.path());
+    let (sink, events) = collect();
+    let rt = Runtime::start(config(&svc, dir.path()), sink);
+    rt.send(Command::MapStart);
+    let Event::MapProgress { view } =
+        wait_for(&events, |e| map_phase(e) == Some(MapPhase::NoAccess)).await
+    else {
+        unreachable!()
+    };
+    assert!(view.rows.is_empty() && view.globe.places.is_empty());
+    assert!(in_either_language("map.no_access").contains(view.message.as_ref().unwrap()));
+    // Shutting down mid-run ends the loop with the runtime.
+    rt.shutdown();
+}
+
+#[tokio::test]
+async fn without_a_database_or_a_server_the_map_fails_and_starts_again() {
+    use cellglide_native::views::MapPhase;
+    let svc = FakeService::start(Replies::default()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (sink, events) = collect();
+    let rt = Runtime::start(config(&svc, dir.path()), sink);
+    rt.send(Command::MapStart);
+    let Event::MapProgress { view } =
+        wait_for(&events, |e| map_phase(e) == Some(MapPhase::Failed)).await
+    else {
+        unreachable!()
+    };
+    assert!(view.retry.is_some());
+    // Try Again starts over: loading, then failing again (the server is still not there).
+    let failed = count(&events, |e| map_phase(e) == Some(MapPhase::Failed));
+    rt.send(Command::MapStart);
+    more_than(&events, failed, |e| map_phase(e) == Some(MapPhase::Failed)).await;
+    assert!(!svc.requests().contains(&Request::Destinations));
+    rt.shutdown();
+}

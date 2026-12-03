@@ -33,6 +33,12 @@ pub struct Config {
     pub speed_server: Server,
     pub leak_target: Target,
     pub diag_target: cg_diag::upload::Target,
+    /// Where the destination map downloads its IP location database from; production
+    /// `geoip.cellglide.com` over TLS.
+    pub geoip_target: Target,
+    /// This user's IP location database (`%LOCALAPPDATA%\CellGlide\GeoIP`); tests use a temporary
+    /// directory.
+    pub geoip_dir: PathBuf,
     /// This computer's own uplink, for the speed test's comparison.
     pub uplink: fn() -> Option<String>,
     /// The leak test's lookups; production is `dns_leak::system_resolve`.
@@ -56,6 +62,8 @@ impl Config {
             speed_server: Server::cloudflare(),
             leak_target: Target::leakcheck(),
             diag_target: diag_target(diag_override().as_deref()),
+            geoip_target: crate::map::geoip_target(),
+            geoip_dir: geoip_dir(),
             uplink: cg_tools::uplink::physical_uplink,
             resolve: cg_tools::dns_leak::system_resolve,
             retry: Duration::from_secs(2),
@@ -63,6 +71,20 @@ impl Config {
             route_override: None,
         }
     }
+}
+
+/// `%LOCALAPPDATA%\CellGlide\GeoIP`, beside the preferences.
+#[cfg(windows)]
+fn geoip_dir() -> PathBuf {
+    cg_tools::paths::app_dir().join("GeoIP")
+}
+
+/// Linux keeps it with its other state (`~/.local/state/cellglide/GeoIP`).
+#[cfg(not(windows))]
+fn geoip_dir() -> PathBuf {
+    cg_tools::paths::state_home()
+        .join("cellglide")
+        .join("GeoIP")
 }
 
 /// Where diagnostics are sent. A debug build may point them at a local fake for acceptance:
@@ -174,6 +196,8 @@ pub(crate) struct Context {
     pub(crate) shared: Arc<Shared>,
     pub(crate) speed: Arc<crate::speed::Speed>,
     pub(crate) leak: Arc<crate::leak::Leak>,
+    /// The destination map's run, while its page is open.
+    pub(crate) map: Arc<crate::map::Map>,
     /// Held while the preferences are saved and announced: two `SetPrefs` at once are written
     /// one after the other, and their `Event::Prefs` go out in the order they were written,
     /// each before its reply.
@@ -263,6 +287,7 @@ impl Runtime {
                 shared: Arc::default(),
                 speed: Arc::default(),
                 leak: Arc::default(),
+                map: Arc::default(),
                 prefs: Arc::default(),
                 cancel,
             },
@@ -477,6 +502,8 @@ async fn handle(command: Command, context: &Context) -> ReplyResult {
         Command::SpeedHistoryClear => crate::speed::clear_history(context).await,
         Command::LeakStart => crate::leak::start(context),
         Command::LeakCancel => crate::leak::cancel(context),
+        Command::MapStart => crate::map::start(context),
+        Command::MapStop => crate::map::stop(context),
         Command::DiagnosticsSend { json } => crate::diagnostics::send(context, &json).await,
         Command::DiagnosticsSave {
             json,

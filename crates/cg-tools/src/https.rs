@@ -33,7 +33,35 @@ pub async fn get(
     user_agent: &str,
     timeout: Duration,
 ) -> Result<(u16, Vec<u8>), ToolError> {
-    get_with(target, path, user_agent, timeout, net::client_config()).await
+    get_with(
+        target,
+        path,
+        user_agent,
+        timeout,
+        MAX_BODY,
+        net::client_config(),
+    )
+    .await
+}
+
+/// `get` with a cap of its own instead of [`MAX_BODY`]: a body over `max_body` bytes is
+/// [`ToolError::BadReply`]. For the few downloads that are bigger (the IP location database).
+pub async fn get_limited(
+    target: &Target,
+    path: &str,
+    user_agent: &str,
+    timeout: Duration,
+    max_body: usize,
+) -> Result<(u16, Vec<u8>), ToolError> {
+    get_with(
+        target,
+        path,
+        user_agent,
+        timeout,
+        max_body,
+        net::client_config(),
+    )
+    .await
 }
 
 /// `get` with another TLS client config (tests trust a local certificate). Not public:
@@ -43,11 +71,15 @@ pub(crate) async fn get_with(
     path: &str,
     user_agent: &str,
     timeout: Duration,
+    max_body: usize,
     config: Arc<ClientConfig>,
 ) -> Result<(u16, Vec<u8>), ToolError> {
-    tokio::time::timeout(timeout, exchange(target, path, user_agent, config))
-        .await
-        .unwrap_or_else(|_| Err(ToolError::Offline("timed out".into())))
+    tokio::time::timeout(
+        timeout,
+        exchange(target, path, user_agent, max_body, config),
+    )
+    .await
+    .unwrap_or_else(|_| Err(ToolError::Offline("timed out".into())))
 }
 
 fn offline(error: impl std::fmt::Display) -> ToolError {
@@ -58,6 +90,7 @@ async fn exchange(
     target: &Target,
     path: &str,
     user_agent: &str,
+    max_body: usize,
     config: Arc<ClientConfig>,
 ) -> Result<(u16, Vec<u8>), ToolError> {
     let tcp = TcpStream::connect((target.host.as_str(), target.port))
@@ -69,9 +102,9 @@ async fn exchange(
             .connect(name, tcp)
             .await
             .map_err(offline)?;
-        send(TokioIo::new(stream), target, path, user_agent).await
+        send(TokioIo::new(stream), target, path, user_agent, max_body).await
     } else {
-        send(TokioIo::new(tcp), target, path, user_agent).await
+        send(TokioIo::new(tcp), target, path, user_agent, max_body).await
     }
 }
 
@@ -80,6 +113,7 @@ async fn send<I>(
     target: &Target,
     path: &str,
     user_agent: &str,
+    max_body: usize,
 ) -> Result<(u16, Vec<u8>), ToolError>
 where
     I: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
@@ -105,7 +139,7 @@ where
             .map_err(|_| ToolError::BadReply)?;
         let response = sender.send_request(request).await.map_err(offline)?;
         let status = response.status().as_u16();
-        let body = Limited::new(response.into_body(), MAX_BODY)
+        let body = Limited::new(response.into_body(), max_body)
             .collect()
             .await
             .map_err(|_| ToolError::BadReply)?
@@ -212,6 +246,30 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn get_limited_takes_its_own_cap() {
+        let cap = MAX_BODY * 2;
+        let (target, _task) = fake_http("200 OK", vec![b'x'; cap]).await;
+        assert_eq!(
+            get_limited(&target, "/", "ua", SHORT, cap)
+                .await
+                .unwrap()
+                .1
+                .len(),
+            cap
+        );
+        let (target, _task) = fake_http("200 OK", vec![b'x'; cap + 1]).await;
+        assert_eq!(
+            get_limited(&target, "/", "ua", SHORT, cap).await,
+            Err(ToolError::BadReply)
+        );
+        let (target, _task) = fake_http("200 OK", vec![b'x'; 11]).await;
+        assert_eq!(
+            get_limited(&target, "/", "ua", SHORT, 10).await,
+            Err(ToolError::BadReply)
+        );
+    }
+
+    #[tokio::test]
     async fn nothing_listening_is_offline() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -282,7 +340,9 @@ pub(crate) mod tests {
         let mut roots = RootCertStore::empty();
         roots.add(server_cert()).unwrap();
         let config = net::client_config_with_roots(roots);
-        let (status, body) = get_with(&target, "/", "ua", SHORT, config).await.unwrap();
+        let (status, body) = get_with(&target, "/", "ua", SHORT, MAX_BODY, config)
+            .await
+            .unwrap();
         assert_eq!((status, body.as_slice()), (200, &b"secure"[..]));
         // The bundled public roots do not trust the fake.
         let (target, task) = fake_https().await;

@@ -38,6 +38,8 @@ pub enum Section {
     Overview,
     SpeedTest,
     DnsLeak,
+    /// The destination map (Windows only for now: Linux has no page for it).
+    Map,
     History,
     Diagnostics,
     Settings,
@@ -45,10 +47,11 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 7] = [
+    pub const ALL: [Section; 8] = [
         Section::Overview,
         Section::SpeedTest,
         Section::DnsLeak,
+        Section::Map,
         Section::History,
         Section::Diagnostics,
         Section::Settings,
@@ -60,16 +63,38 @@ impl Section {
             Section::Overview => "nav.overview",
             Section::SpeedTest => "nav.speed_test",
             Section::DnsLeak => "nav.dns_leak",
+            Section::Map => "nav.map",
             Section::History => "nav.history",
             Section::Diagnostics => "nav.diagnostics",
             Section::Settings => "nav.settings",
             Section::About => "nav.about",
         }
     }
+
+    /// Whether this platform's sidebar has the section: the map is Windows only for now.
+    pub fn shown(self) -> bool {
+        cfg!(windows) || self != Section::Map
+    }
 }
 
-/// The sidebar's groups, each with an optional heading key, as on the Mac (no map or split).
-pub const GROUPS: [(Option<&str>, &[Section]); 4] = [
+/// A sidebar: groups, each with an optional heading key.
+pub type Groups = [(Option<&'static str>, &'static [Section]); 4];
+
+/// The Windows app's sidebar, as on the Mac (no split): the map comes first under Activity,
+/// before the history. The DLL draws this one on whatever it is built (its views are the same
+/// everywhere, so the contract fixtures are).
+pub const WINDOWS_GROUPS: Groups = [
+    (None, &[Section::Overview]),
+    (Some("nav.tools"), &[Section::SpeedTest, Section::DnsLeak]),
+    (
+        Some("nav.activity"),
+        &[Section::Map, Section::History, Section::Diagnostics],
+    ),
+    (Some("nav.app"), &[Section::Settings, Section::About]),
+];
+
+/// The Linux window's: the same without the map, which it has no page for.
+pub const LINUX_GROUPS: Groups = [
     (None, &[Section::Overview]),
     (Some("nav.tools"), &[Section::SpeedTest, Section::DnsLeak]),
     (
@@ -78,6 +103,12 @@ pub const GROUPS: [(Option<&str>, &[Section]); 4] = [
     ),
     (Some("nav.app"), &[Section::Settings, Section::About]),
 ];
+
+/// This platform's sidebar.
+#[cfg(windows)]
+pub const GROUPS: Groups = WINDOWS_GROUPS;
+#[cfg(not(windows))]
+pub const GROUPS: Groups = LINUX_GROUPS;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -126,9 +157,11 @@ pub fn badge(
                 Badge::None
             }
         }
-        Section::SpeedTest | Section::DnsLeak | Section::Diagnostics | Section::About => {
-            Badge::None
-        }
+        Section::SpeedTest
+        | Section::DnsLeak
+        | Section::Map
+        | Section::Diagnostics
+        | Section::About => Badge::None,
     }
 }
 
@@ -1045,7 +1078,18 @@ mod tests {
     #[test]
     fn sidebar_order_and_groups() {
         let flat: Vec<Section> = GROUPS.iter().flat_map(|(_, s)| s.iter().copied()).collect();
-        assert_eq!(flat, Section::ALL.to_vec());
+        let shown: Vec<Section> = Section::ALL.into_iter().filter(|s| s.shown()).collect();
+        assert_eq!(flat, shown);
+        assert_eq!(flat.contains(&Section::Map), cfg!(windows));
+        let flat = |groups: &Groups| -> Vec<Section> {
+            groups.iter().flat_map(|(_, s)| s.iter().copied()).collect()
+        };
+        assert_eq!(flat(&WINDOWS_GROUPS), Section::ALL.to_vec());
+        let without_map: Vec<Section> = Section::ALL
+            .into_iter()
+            .filter(|s| *s != Section::Map)
+            .collect();
+        assert_eq!(flat(&LINUX_GROUPS), without_map);
     }
 
     fn with(state: ConnState, cause: Option<IssueCause>) -> Snapshot {
@@ -1139,6 +1183,7 @@ mod tests {
                 Section::About,
                 Section::SpeedTest,
                 Section::DnsLeak,
+                Section::Map,
                 Section::Diagnostics,
             ] {
                 assert_eq!(

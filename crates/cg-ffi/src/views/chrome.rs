@@ -47,7 +47,7 @@ pub enum MenuKind {
     Quit,
 }
 
-/// One group of the sidebar (`ui::GROUPS`, which is a fixed array of pairs).
+/// One group of the sidebar (`ui::WINDOWS_GROUPS`, which is a fixed array of pairs).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SidebarGroupView {
     pub heading: Option<String>,
@@ -110,7 +110,7 @@ fn menu(look: &ui::TrayLook) -> Vec<MenuItemView> {
 }
 
 fn sidebar() -> Vec<SidebarGroupView> {
-    ui::GROUPS
+    ui::WINDOWS_GROUPS
         .iter()
         .map(|(heading, sections)| SidebarGroupView {
             heading: heading.map(|key| tr(key, &[])),
@@ -169,6 +169,27 @@ mod tests {
             Some(tr("nav.tools", &[]).as_str())
         );
         assert_eq!(c.sidebar[0].sections[0].title, tr("nav.overview", &[]));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sidebar_has_map_before_history_on_windows() {
+        let _g = en();
+        let c = chrome(Some(&connected_snapshot()), None);
+        let activity = &c.sidebar[2];
+        assert_eq!(
+            activity.heading.as_deref(),
+            Some(tr("nav.activity", &[]).as_str())
+        );
+        let sections: Vec<Section> = activity.sections.iter().map(|s| s.section).collect();
+        assert_eq!(
+            sections,
+            [Section::Map, Section::History, Section::Diagnostics]
+        );
+        assert_eq!(activity.sections[0].title, "Destination map");
+        cg_i18n::set(cg_i18n::Lang::ZhCn);
+        let c = chrome(Some(&connected_snapshot()), None);
+        assert_eq!(c.sidebar[2].sections[0].title, "访问地图");
     }
 
     #[test]

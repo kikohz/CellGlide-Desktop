@@ -960,6 +960,7 @@ mod tests {
             prefs_path: dir.path().join("prefs.json"),
             history_path: dir.path().join("speedtests.json"),
             download_dir: None,
+            geoip_dir: dir.path().join("GeoIP"),
             retry: std::time::Duration::from_millis(50),
             tick: std::time::Duration::from_millis(50),
             ..crate::runtime::Config::production()

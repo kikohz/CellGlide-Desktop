@@ -1,0 +1,63 @@
+{
+  "type": "map_progress",
+  "view": {
+    "phase": "live",
+    "progress": null,
+    "title": "Destination map",
+    "exits_title": "Exits",
+    "exits": [
+      {
+        "label": "iPhone",
+        "location": "California, US"
+      }
+    ],
+    "services_title": "Services",
+    "rows": [
+      {
+        "id": "phone|microsoft|California, US",
+        "service": "Microsoft",
+        "subtitle": "California, US — iPhone",
+        "bytes_text": "4.0 KB",
+        "monogram": "MS",
+        "color": "#00a4ef",
+        "active": true
+      }
+    ],
+    "idle_note": null,
+    "since_note": null,
+    "message": null,
+    "detail": null,
+    "retry": null,
+    "credit": "IP Geolocation by DB-IP",
+    "credit_url": "https://db-ip.com",
+    "globe": {
+      "exits": [
+        {
+          "lat": 37.25,
+          "lon": -119.75,
+          "kind": "phone"
+        }
+      ],
+      "places": [
+        {
+          "id": "phone|microsoft|California, US",
+          "lat": 37.25,
+          "lon": -119.75,
+          "weight": 1.0,
+          "upload_rate": 312.625,
+          "download_rate": 1250.5,
+          "active": true
+        },
+        {
+          "id": "phone||California, US",
+          "lat": 37.25,
+          "lon": -119.75,
+          "weight": 0.0,
+          "upload_rate": 0.0,
+          "download_rate": 0.0,
+          "active": false
+        }
+      ]
+    }
+  }
+}

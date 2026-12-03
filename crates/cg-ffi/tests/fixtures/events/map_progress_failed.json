@@ -1,0 +1,28 @@
+{
+  "type": "map_progress",
+  "view": {
+    "phase": "failed",
+    "progress": null,
+    "title": "Destination map",
+    "exits_title": "Exits",
+    "exits": [
+      {
+        "label": "iPhone",
+        "location": null
+      }
+    ],
+    "services_title": "Services",
+    "rows": [],
+    "idle_note": null,
+    "since_note": null,
+    "message": "Couldn’t download location data. Connect to the internet and open the map again.",
+    "detail": null,
+    "retry": "Try Again",
+    "credit": "IP Geolocation by DB-IP",
+    "credit_url": "https://db-ip.com",
+    "globe": {
+      "exits": [],
+      "places": []
+    }
+  }
+}

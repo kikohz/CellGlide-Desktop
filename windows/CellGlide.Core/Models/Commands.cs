@@ -13,6 +13,8 @@ namespace CellGlide.Core.Models;
 [JsonDerivedType(typeof(SpeedHistoryClearCommand), "speed_history_clear")]
 [JsonDerivedType(typeof(LeakStartCommand), "leak_start")]
 [JsonDerivedType(typeof(LeakCancelCommand), "leak_cancel")]
+[JsonDerivedType(typeof(MapStartCommand), "map_start")]
+[JsonDerivedType(typeof(MapStopCommand), "map_stop")]
 [JsonDerivedType(typeof(DiagnosticsPrepareCommand), "diagnostics_prepare")]
 [JsonDerivedType(typeof(DiagnosticsSendCommand), "diagnostics_send")]
 [JsonDerivedType(typeof(DiagnosticsSaveCommand), "diagnostics_save")]
@@ -48,6 +50,12 @@ public sealed record SpeedHistoryClearCommand : Command;
 public sealed record LeakStartCommand : Command;
 
 public sealed record LeakCancelCommand : Command;
+
+/// <summary>The map page opened (or Try Again): a <see cref="MapProgressEvent"/> now and every 2 seconds until <see cref="MapStopCommand"/>.</summary>
+public sealed record MapStartCommand : Command;
+
+/// <summary>The map page closed: no more <see cref="MapProgressEvent"/>.</summary>
+public sealed record MapStopCommand : Command;
 
 public sealed record DiagnosticsPrepareCommand(DiagRange Range, string Email, string Note) : Command;
 

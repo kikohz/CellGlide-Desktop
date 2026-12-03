@@ -9,6 +9,7 @@ pub mod api;
 mod diagnostics;
 pub mod ffi;
 mod leak;
+mod map;
 mod requests;
 pub mod runtime;
 mod speed;

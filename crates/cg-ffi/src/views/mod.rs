@@ -11,6 +11,7 @@ mod apple;
 mod chrome;
 mod history;
 mod leak;
+mod map;
 mod overview;
 mod speed;
 mod wireless;
@@ -24,6 +25,8 @@ pub use history::{
 };
 pub(crate) use leak::{LeakOutcome, leak};
 pub use leak::{LeakResultView, LeakView, ResolverGroupView};
+pub use map::{ExitRowView, GlobeData, GlobeExit, GlobePlace, MapPhase, MapView, PlaceRowView};
+pub(crate) use map::{Located, MapState, map};
 pub use overview::{
     BatteryView, HealthRowView, HeatView, OverviewView, PhoneCardView, SettingsView, overview,
 };

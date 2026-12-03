@@ -23,6 +23,7 @@ public enum Section
     Overview,
     SpeedTest,
     DnsLeak,
+    Map,
     History,
     Diagnostics,
     Settings,
@@ -300,3 +301,65 @@ public sealed record ResolverGroupView(
     IReadOnlyList<string> Addresses,
     uint? Queries,
     bool Ecs);
+
+// ---- views/map.rs ----
+
+[JsonConverter(typeof(SnakeCaseEnumConverter<MapPhase>))]
+public enum MapPhase
+{
+    Loading,
+    Failed,
+    NotConnected,
+    Empty,
+    Live,
+    Idle,
+    NoAccess,
+}
+
+/// <summary>
+/// The destination map page. <c>Progress</c> only while <c>Loading</c>; <c>Rows</c> are the moving places when
+/// <c>Live</c> and every place (grey) when <c>Idle</c>; <c>Message</c> stands in the list's place otherwise.
+/// <c>Globe</c> is handed to the globe as it is.
+/// </summary>
+public sealed record MapView(
+    MapPhase Phase,
+    float? Progress,
+    string Title,
+    string ExitsTitle,
+    IReadOnlyList<ExitRowView> Exits,
+    string ServicesTitle,
+    IReadOnlyList<PlaceRowView> Rows,
+    string? IdleNote,
+    string? SinceNote,
+    string? Message,
+    string? Detail,
+    string? Retry,
+    string Credit,
+    string CreditUrl,
+    GlobeData Globe);
+
+/// <summary><c>Location</c> is null until known (shown as a dash).</summary>
+public sealed record ExitRowView(string Label, string? Location);
+
+/// <summary><c>Color</c> is the badge's colour as <c>#rrggbb</c>.</summary>
+public sealed record PlaceRowView(
+    string Id,
+    string Service,
+    string Subtitle,
+    string BytesText,
+    string Monogram,
+    string Color,
+    bool Active);
+
+public sealed record GlobeData(IReadOnlyList<GlobeExit> Exits, IReadOnlyList<GlobePlace> Places);
+
+public sealed record GlobeExit(double Lat, double Lon, string Kind);
+
+public sealed record GlobePlace(
+    string Id,
+    double Lat,
+    double Lon,
+    double Weight,
+    double UploadRate,
+    double DownloadRate,
+    bool Active);

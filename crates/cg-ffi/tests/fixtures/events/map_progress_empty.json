@@ -1,0 +1,34 @@
+{
+  "type": "map_progress",
+  "view": {
+    "phase": "empty",
+    "progress": null,
+    "title": "Destination map",
+    "exits_title": "Exits",
+    "exits": [
+      {
+        "label": "iPhone",
+        "location": "California, US"
+      }
+    ],
+    "services_title": "Services",
+    "rows": [],
+    "idle_note": null,
+    "since_note": null,
+    "message": "Nothing visited in this session yet",
+    "detail": "Websites and apps your computer connects to will appear here.",
+    "retry": null,
+    "credit": "IP Geolocation by DB-IP",
+    "credit_url": "https://db-ip.com",
+    "globe": {
+      "exits": [
+        {
+          "lat": 37.25,
+          "lon": -119.75,
+          "kind": "phone"
+        }
+      ],
+      "places": []
+    }
+  }
+}

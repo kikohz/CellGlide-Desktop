@@ -3,7 +3,8 @@
 //! `null`, and nothing is a tuple or a fixed-size array.
 
 use crate::views::{
-    CheckRowView, ChromeView, HistoryView, LeakView, OverviewView, SpeedView, WirelessInfoView,
+    CheckRowView, ChromeView, HistoryView, LeakView, MapView, OverviewView, SpeedView,
+    WirelessInfoView,
 };
 use cg_i18n::tr;
 use cg_ipc::DiagRange;
@@ -43,6 +44,11 @@ pub enum Command {
     SpeedHistoryClear,
     LeakStart,
     LeakCancel,
+    /// The destination map page opened (or Try Again): sends [`Event::MapProgress`] now and every
+    /// 2 seconds until `MapStop`. Downloads the IP location database first when there is none.
+    MapStart,
+    /// The map page closed: no more `MapProgress`, and its rates are forgotten.
+    MapStop,
     /// Ask the service for the bundle, for the user to review.
     DiagnosticsPrepare {
         range: DiagRange,
@@ -133,6 +139,11 @@ pub enum Event {
     },
     LeakProgress {
         view: LeakView,
+    },
+    /// The destination map, while its page is open (`MapStart`). Boxed only to keep `Event`
+    /// small; the JSON is the view itself.
+    MapProgress {
+        view: Box<MapView>,
     },
     /// The preferences changed.
     Prefs {

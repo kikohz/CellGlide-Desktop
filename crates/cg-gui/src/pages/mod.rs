@@ -83,8 +83,9 @@ impl Pages {
             }
             Section::Settings => settings::view(&self.settings, ctx).map(PageMsg::Settings),
             Section::About => about::view(&self.about, ctx).map(PageMsg::About),
-            // The app draws Overview itself (`overview::view`).
-            Section::Overview => iced::widget::column![].into(),
+            // The app draws Overview itself (`overview::view`); Linux has no map page, and its
+            // sidebar never offers one (`ui::GROUPS`).
+            Section::Overview | Section::Map => iced::widget::column![].into(),
         }
     }
 }

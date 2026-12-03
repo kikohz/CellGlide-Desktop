@@ -302,11 +302,17 @@ pub fn config_at(endpoint: Endpoint, dir: &Path) -> Config {
             tls: false,
         },
         diag_target: cg_diag::upload::Target {
-            host: nowhere,
+            host: nowhere.clone(),
             port: 9,
             tls: false,
             path: "/v1/reports".into(),
         },
+        geoip_target: cg_tools::https::Target {
+            host: nowhere,
+            port: 9,
+            tls: false,
+        },
+        geoip_dir: dir.join("GeoIP"),
         uplink: || None,
         resolve: |_| Box::pin(async {}),
         retry: Duration::from_millis(100),

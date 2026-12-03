@@ -1,0 +1,28 @@
+{
+  "type": "map_progress",
+  "view": {
+    "phase": "not_connected",
+    "progress": null,
+    "title": "Destination map",
+    "exits_title": "Exits",
+    "exits": [
+      {
+        "label": "iPhone",
+        "location": null
+      }
+    ],
+    "services_title": "Services",
+    "rows": [],
+    "idle_note": null,
+    "since_note": null,
+    "message": "Connect your iPhone, and the websites and apps reached through it will appear here",
+    "detail": "The CellGlide service is not running",
+    "retry": null,
+    "credit": "IP Geolocation by DB-IP",
+    "credit_url": "https://db-ip.com",
+    "globe": {
+      "exits": [],
+      "places": []
+    }
+  }
+}

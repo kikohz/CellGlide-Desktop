@@ -7,7 +7,8 @@
 use super::{Command, Event, ReplyResult, ReplyValue, SpeedCaps};
 use crate::testing::{SERIAL, connected_snapshot, disconnected_snapshot, middle_day};
 use crate::views::{
-    self, ChromeView, LeakOutcome, MenuKind, SpeedDialog, SpeedLeg, SpeedPage, SpeedView,
+    self, ChromeView, LeakOutcome, Located, MapState, MenuKind, SpeedDialog, SpeedLeg, SpeedPage,
+    SpeedView,
 };
 use cg_i18n::tr;
 use cg_ipc::describe::ui::{DownReason, ServiceDown};
@@ -20,6 +21,8 @@ use cg_ipc::{
     Check, CheckId, Contact, DestinationTotal, DestinationsSnapshot, DiagRange, DnsMode,
     PhoneChoice, Reason, Request, StrictDns,
 };
+use cg_map::geoip::Region;
+use cg_map::places::{Path, Place};
 use cg_tools::ToolError;
 use cg_tools::dns_leak::{Report, judge};
 use cg_tools::prefs::Prefs;
@@ -172,6 +175,8 @@ pub fn command_samples() -> Vec<(&'static str, Command)> {
         ("speed_history_clear", Command::SpeedHistoryClear),
         ("leak_start", Command::LeakStart),
         ("leak_cancel", Command::LeakCancel),
+        ("map_start", Command::MapStart),
+        ("map_stop", Command::MapStop),
         (
             "diagnostics_prepare",
             Command::DiagnosticsPrepare {
@@ -267,6 +272,8 @@ pub fn command_samples() -> Vec<(&'static str, Command)> {
             | Command::SpeedHistoryClear
             | Command::LeakStart
             | Command::LeakCancel
+            | Command::MapStart
+            | Command::MapStop
             | Command::DiagnosticsPrepare { .. }
             | Command::DiagnosticsSend { .. }
             | Command::DiagnosticsSave { .. }
@@ -566,6 +573,45 @@ pub fn event_samples() -> Vec<(&'static str, Event)> {
                 Some(DnsMode::Phone),
             )),
         ),
+        ("map_progress_loading", map_progress(MapState::Loading(0.5))),
+        ("map_progress_failed", map_progress(MapState::Failed)),
+        ("map_progress_no_access", map_progress(MapState::NoAccess)),
+        (
+            "map_progress_unreachable",
+            map_progress(MapState::Unreachable("The CellGlide service is not running")),
+        ),
+        (
+            "map_progress_not_connected",
+            map_progress(MapState::Ready(Located {
+                snapshot: &DestinationsSnapshot::default(),
+                places: &[],
+                exit: None,
+            })),
+        ),
+        (
+            "map_progress_empty",
+            map_progress(MapState::Ready(Located {
+                snapshot: &destinations(),
+                places: &[],
+                exit: Some(&california()),
+            })),
+        ),
+        (
+            "map_progress_live",
+            map_progress(MapState::Ready(Located {
+                snapshot: &destinations(),
+                places: &map_places(1_250.5),
+                exit: Some(&california()),
+            })),
+        ),
+        (
+            "map_progress_idle",
+            map_progress(MapState::Ready(Located {
+                snapshot: &destinations(),
+                places: &map_places(0.0),
+                exit: Some(&california()),
+            })),
+        ),
         ("prefs", Event::Prefs { prefs: prefs() }),
         (
             "fault",
@@ -599,6 +645,7 @@ pub fn event_samples() -> Vec<(&'static str, Event)> {
             | Event::PhonePlugged { .. }
             | Event::SpeedProgress { .. }
             | Event::LeakProgress { .. }
+            | Event::MapProgress { .. }
             | Event::Prefs { .. }
             | Event::Fault { .. } => {}
         }
@@ -647,6 +694,56 @@ fn overview_with(snapshot: &cg_ipc::Snapshot, info: Option<&WirelessInfo>) -> vi
 
 /// The access point's password in the samples: plainly not a real one. Never in a state.
 pub(crate) const SAMPLE_PASSPHRASE: &str = "test-pass-0000";
+
+/// The map page for `state`, at the samples' time in UTC.
+fn map_progress(state: MapState<'_>) -> Event {
+    Event::MapProgress {
+        view: Box::new(views::map(state, &TimeZone::UTC)),
+    }
+}
+
+fn california() -> Region {
+    Region {
+        country: "US".into(),
+        name: "California".into(),
+        latitude: 37.25,
+        longitude: -119.75,
+    }
+}
+
+/// `destinations()` located: a known service, moving data at `rate` (bytes a second) when not 0,
+/// and the unidentified address.
+fn map_places(rate: f64) -> Vec<Place> {
+    let place = |id: &str, site: &str, bytes, weight| Place {
+        id: id.into(),
+        service: site.into(),
+        site: site.into(),
+        location: "California, US".into(),
+        lat: 37.25,
+        lon: -119.75,
+        bytes,
+        upload_rate: rate / 4.0,
+        download_rate: rate,
+        path: Path::Phone,
+        address: String::new(),
+        addresses: 0,
+        weight,
+    };
+    let mut unknown = place("phone||California, US", "", 20, 0.0);
+    unknown.address = "2001:db8::1".into();
+    unknown.addresses = 2;
+    unknown.upload_rate = 0.0;
+    unknown.download_rate = 0.0;
+    vec![
+        place(
+            "phone|microsoft|California, US",
+            "microsoft.com",
+            4_000,
+            1.0,
+        ),
+        unknown,
+    ]
+}
 
 /// A session's destinations: one named site, one address without a name, the exit address.
 fn destinations() -> DestinationsSnapshot {

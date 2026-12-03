@@ -1,0 +1,28 @@
+{
+  "type": "map_progress",
+  "view": {
+    "phase": "loading",
+    "progress": 0.5,
+    "title": "Destination map",
+    "exits_title": "Exits",
+    "exits": [
+      {
+        "label": "iPhone",
+        "location": null
+      }
+    ],
+    "services_title": "Services",
+    "rows": [],
+    "idle_note": null,
+    "since_note": null,
+    "message": "Loading location data…",
+    "detail": null,
+    "retry": null,
+    "credit": "IP Geolocation by DB-IP",
+    "credit_url": "https://db-ip.com",
+    "globe": {
+      "exits": [],
+      "places": []
+    }
+  }
+}
