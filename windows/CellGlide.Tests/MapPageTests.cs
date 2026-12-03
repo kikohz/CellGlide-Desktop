@@ -293,7 +293,7 @@ public class MapPageTests
             "settings.IsGeneralAutofillEnabled = false;",
             "settings.IsPasswordAutosaveEnabled = false;",
             "AdditionalBrowserArguments = BrowserArguments",
-            "const string BrowserArguments = \"--disk-cache-size=1 --disable-breakpad\";",
+            "\"--disk-cache-size=1 --disable-breakpad --disable-component-update --disable-background-networking\";",
             "settings.IsReputationCheckingRequired = false;",
             "\"CellGlide\", \"WebView2\")",
             "CoreWebView2HostResourceAccessKind.DenyCors",

@@ -38,8 +38,13 @@ public sealed partial class MapPage : Page
     /// No HTTP cache, and (best effort) no crash dumps: a renderer's minidump could hold place ids, and nothing about
     /// destinations may reach the disk. <c>--disable-breakpad</c> is the switch the WebView2 runtime (msedge.dll)
     /// knows; <c>--disable-crash-reporter</c> is not in it, so it is not passed.
+    /// No background requests either: the page may reach only geoip.cellglide.com (spec §7), and without
+    /// <c>--disable-component-update</c> the runtime's component updater calls edge.microsoft.com about a minute
+    /// after start (seen on the 1.2.0 device check). <c>--disable-background-networking</c> stops the other
+    /// background fetches. Both are in msedge.dll's switch table.
     /// </summary>
-    const string BrowserArguments = "--disk-cache-size=1 --disable-breakpad";
+    const string BrowserArguments =
+        "--disk-cache-size=1 --disable-breakpad --disable-component-update --disable-background-networking";
 
     readonly MainWindow _window;
     readonly HistoryRefreshGate _gate = new();
