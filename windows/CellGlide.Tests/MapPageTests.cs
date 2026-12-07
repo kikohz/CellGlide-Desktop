@@ -245,6 +245,22 @@ public class MapPageTests
         Assert.Contains("turn(lat, lon);", focus);
     }
 
+    /// <summary>
+    /// Setting a canvas's size clears it, and the opaque WebGL canvas then shows black until it is drawn again: a
+    /// resize must draw in the same callback, not a frame later, or dragging the window's edge flashes a black
+    /// square (seen on the 1.2.0 device check).
+    /// </summary>
+    [Fact]
+    public void A_resize_draws_at_once()
+    {
+        var js = Source("Assets", "Map", "globe.js");
+        var resize = Body(js, "function resize()");
+        Assert.Contains("return true;", resize);
+        Assert.Contains("return false;", resize);
+        Assert.Contains("new ResizeObserver(() => { if (resize()) draw(); else redraw(); }).observe(canvas);", js);
+        Assert.DoesNotContain("new ResizeObserver(() => { resize(); redraw(); })", js);
+    }
+
     /// <summary>A focus is a one-shot: before ready only the latest waits and goes out once, never to a later page.</summary>
     [Fact]
     public void Focus_is_sent_once()

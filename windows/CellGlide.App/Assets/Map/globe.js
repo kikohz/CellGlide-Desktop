@@ -465,15 +465,20 @@ void main() {
     if (!once) once = requestAnimationFrame(() => { once = 0; draw(); });
   }
 
+  // True when the canvas's size changed, which also cleared it.
   function resize() {
     const ratio = window.devicePixelRatio || 1;
     const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
     const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width; canvas.height = height;
+      return true;
     }
+    return false;
   }
-  new ResizeObserver(() => { resize(); redraw(); }).observe(canvas);
+  // A cleared (opaque) canvas shows black until drawn, so a new size is drawn here, before the frame is shown,
+  // not a frame later: otherwise dragging the window's edge flashes a black square.
+  new ResizeObserver(() => { if (resize()) draw(); else redraw(); }).observe(canvas);
 
   // ---- Drawing (GlobeRenderer's draw) ----
 
