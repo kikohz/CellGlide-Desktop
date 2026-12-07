@@ -38,8 +38,8 @@ where
     let (client_r, client_w) = tokio::io::split(client);
     let (peer_r, peer_w) = tokio::io::split(peer);
     tokio::try_join!(
-        upload(client_r, peer_w, &meter, target),
-        download(peer_r, client_w, &meter, target),
+        copy_up(client_r, peer_w, &meter, target),
+        copy_down(peer_r, client_w, &meter, target),
     )
 }
 
@@ -116,7 +116,7 @@ impl Drop for Meter<'_> {
     }
 }
 
-async fn upload<R, W>(
+async fn copy_up<R, W>(
     mut from: R,
     mut to: W,
     meter: &Meter<'_>,
@@ -153,7 +153,7 @@ where
     }
 }
 
-async fn download<R, W>(
+async fn copy_down<R, W>(
     mut from: R,
     mut to: W,
     meter: &Meter<'_>,
