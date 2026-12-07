@@ -64,7 +64,7 @@ USB 和无线各做一次，在结果栏分别记。
 
   其间没有任何 issue。
 - 无线连着、热点开着时做的快照，和 2026-12-03 装 1.2.0 前的快照相比是 `identical`。
-- 「测速不进地图」在无线下还没做：14:38 的测速被 Cloudflare 限流（429）。
+- 测速不进地图：14:38 那次被 Cloudflare 限流（429），15:16:59 重测，走 iPhone，下载 316.1、上传 36.2 Mbps。测完用户确认地图里没有 Cloudflare 或测速的条目。USB 下没有单独做这一项。
 
 ## 4. 页面和外观
 
@@ -93,12 +93,35 @@ USB 和无线各做一次，在结果栏分别记。
 - [ ] 下载失败（断网）且没有旧库：显示失败和「重试」；有旧库时继续用旧库。
 - [ ] 本地库损坏时回到正确的状态，不删除能用的旧库。
 
+结果（2026-12-07）：
+
+- 第 1 项：2026-12-03 第一次打开时已做，用户看到了加载进度条。
+- 第 2 项：`geoip.bin` 和 `checked` 都还是 2026-12-03 14:42 写的；之后四天里多次打开地图，没有重新下载，也没有再检查更新。15:01 到约 15:20 地图页开着，连 `geoip.cellglide.com` 都没有连。
+- 第 3、4 项：真机上不做。让下载失败要改 hosts 或加防火墙规则，这属于系统网络设置，AGENTS.md 不允许。这两项由测试覆盖，当天跑过，cg-map 124 个、cg-ffi 49 个，全部通过：
+  - `download_flow_fails_without_a_database_when_the_file_is_bad`
+  - `download_flow_keeps_the_old_database_when_the_file_is_bad`
+  - `load_is_none_for_a_missing_or_corrupt_file`
+  - `install_replaces_atomically`
+  - `check_waits_a_week`
+
 ## 6. 卸载
 
 以 `packaging/windows/uninstall.ps1` 为准，和设计 §8.2 初稿的说法有出入（已记入设计「实现中的变更」）：
 
 - [ ] 普通卸载（包括「设置 → 已安装的应用」）保留 `%LOCALAPPDATA%\CellGlide`，包括 `GeoIP` 和 `WebView2` 目录。
 - [ ] 加 `-Purge` 才会删除调用者自己的 `%LOCALAPPDATA%\CellGlide`，包括 `GeoIP` 和 `WebView2` 目录。
+
+结果（2026-12-07，在管理员窗口里做）：
+
+- 「已安装的应用」的卸载命令是 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\CellGlide\uninstall.ps1"`，没有 `-Purge`。
+- 普通卸载：
+  - 删除程序目录、服务、开始菜单快捷方式、「已安装的应用」里的条目和无线配对。
+  - 保留 `%LOCALAPPDATA%\CellGlide`（含 `GeoIP`、`WebView2`）和 `C:\ProgramData\CellGlide`（健康记录、日志、设置）。
+  - 卸载后的快照和 2026-12-03 装 1.2.0 前的相比是 `identical`；cellglide0 的 Tcpip 接口键（`{E490EEF2-…}`）已不在。
+- `-Purge`（先备份，测完恢复了日志和设置）：
+  - 删除 `C:\ProgramData\CellGlide`，以及 cellglide0 的 Tcpip、Tcpip6 接口键。
+  - `%LOCALAPPDATA%\CellGlide` 按设计不删，并用中英文提示要在普通窗口里删。
+  - 在普通窗口里跑 `-Purge` 删除 `%LOCALAPPDATA%\CellGlide` 这一半，这次没在真机上做；由 `packaging/windows/tests/Uninstall.Tests.ps1` 和 `install-roundtrip.ps1` 覆盖。
 
 ## 7. 隐私
 
@@ -112,6 +135,7 @@ USB 和无线各做一次，在结果栏分别记。
 - 地图页第一次打开时下载了 `geoip.bin`（6,668,105 字节）。其间应用只连了 `geoip.cellglide.com`（172.67.151.235:443）。
 - 发现 WebView2 的组件更新器会在启动约 60 秒后连 `edge.microsoft.com`，已修（7f51c47：加 `--disable-component-update --disable-background-networking`）。复查时每 500 ms 记一次 CellGlide.exe 及其子进程的 TCP 连接和 UDP 端点：地图页开着 26 分钟，没有任何对外连接。
 - 用的是按进程记连接的方法，不是 `pktmon` 抓包；切换深浅色还没做。
+- 2026-12-07 用含 d0a9f8d 的版本复查，同样按进程记连接（无线连着，地图页从 15:01 开到约 15:20 卸载关掉应用为止，期间测速一次）：CellGlide.exe 和它的 WebView2 子进程没有任何 TCP 连接，也没有 UDP 端点。`pktmon` 没用：它分不出是哪个进程，还会抓到用户自己的流量。
 
 ## 测试中的发现
 
