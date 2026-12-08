@@ -162,6 +162,6 @@ USB 和无线各做一次，在结果栏分别记。
   - `SHA256SUMS` `e7e76d4fba337d9d970411935558772180f1ff947a4a8027e0f2f47d84db2675`
   - `install.ps1` `9141e6791f0772d49591bb24a1de30147806056e0e19e5af53a112157e2e418f`，`uninstall.ps1` `2052f07ae58961d182614085013521a1db1efb0587a1f237f574591689752648`（与 1.1.0 相同）
 - **冒烟**：CI 的 x64 zip 用 `install.ps1 -ZipPath ... -Unattended` 装在本机，`cellglide --version` 为 1.2.0，服务正常。没有接 iPhone 再测（无线配对在卸载验收时已被移除）。
-- **上传**：`publish-windows.ps1 -Dist dist\windows.2.0-ci -Commit <C> -Upload`（便携 Node v22.23.4），先空跑，再上传六个对象，HEAD 全部 200、大小一致；下载回来的 x64 zip、`SHA256SUMS`、`latest.json`、两个脚本与本地逐字节相同；`published.sha256` 增加三行。
+- **上传**：`publish-windows.ps1 -Dist dist\windows\1.2.0-ci -Commit <C> -Upload`（便携 Node v22.23.4），先空跑，再上传六个对象，HEAD 全部 200、大小一致；下载回来的 x64 zip、`SHA256SUMS`、`latest.json`、两个脚本与本地逐字节相同；`published.sha256` 增加三行。
 - **官网**：CellProxy `42315d6`（`changelog.json` 加 Windows 1.2.0 三种语言，`release-windows.json` 取自 CI 数据，隐私政策见第 8 节），直接推送到 `main`（基于 `661d830`）。本机构建方式同 1.1.0（LF 工作区、ffprobe 包装脚本）；`check.py` 21 项和 `--windows-release` 全部 PASS，`npm test` 通过。部署前和线上逐页比对：除 Cloudflare 自己插入的统计脚本外，只有三种语言的首页（版本号）、下载页（链接、大小、SHA-256、zip 安装命令）、更新日志页（新增 1.2.0）和隐私政策页不同，其余与线上相同，说明 CellProxy main 上没有未部署的网站改动。部署为 cellglide-site 版本 `e7865c2d-6a99-4a04-b067-3b7af6feadcf`，部署后再比对，30 个页面与构建结果相同；两个 zip 直链 200。
 - 没有做：微软误报申诉、线上一行命令安装的冒烟、ARM64 真机。
