@@ -150,5 +150,18 @@ USB 和无线各做一次，在结果栏分别记。
 
 ## 8. 发布前
 
-- [ ] 发布说明（`docs/release/windows-1.2.0-notes.md`）定稿，放进 CellProxy `Website/changelog.json`（对外发布，另行征得用户同意）。
-- [ ] 网站隐私政策提到 Windows 版也会下载 IP 库的两个文件（CellProxy `Website/build.py`，对外发布，另行征得用户同意）。
+- [x] 发布说明（`docs/release/windows-1.2.0-notes.md`）定稿，放进 CellProxy `Website/changelog.json`（用户 2026-12-07 同意发布）。
+- [x] 网站隐私政策「访问地图」一节加了一句 Windows 版：目标地址和流量只在电脑内存里，断开后清空；位置库从 geoip.cellglide.com 下载；出口取自已有的 Cloudflare 连接检查，不另发请求（三种语言）。
+
+## 发布（2026-12-07）
+
+- **发布构建**：workflow_dispatch，运行 47996496634（https://github.com/kikohz/CellGlide-Desktop/actions/runs/47996496634），**提交 C** `fb41852ee8e426119fddf32759985abd956e3efb`，7 个任务全部通过。标签 `windows-1.2.0` 指向提交 C。
+- **两个 zip 的 SHA-256**：
+  - x64 `884d06bcaeb60b07d8857a227883d31213f0ed54046f86d5a37424bdeab9f548`（41293160 字节）
+  - arm64 `3cb831192b21f124c22a17b9a336cd133546db300c0d5dca25c60cf68ec05bc0`（39858304 字节，测试版）
+  - `SHA256SUMS` `e7e76d4fba337d9d970411935558772180f1ff947a4a8027e0f2f47d84db2675`
+  - `install.ps1` `9141e6791f0772d49591bb24a1de30147806056e0e19e5af53a112157e2e418f`，`uninstall.ps1` `2052f07ae58961d182614085013521a1db1efb0587a1f237f574591689752648`（与 1.1.0 相同）
+- **冒烟**：CI 的 x64 zip 用 `install.ps1 -ZipPath ... -Unattended` 装在本机，`cellglide --version` 为 1.2.0，服务正常。没有接 iPhone 再测（无线配对在卸载验收时已被移除）。
+- **上传**：`publish-windows.ps1 -Dist dist\windows.2.0-ci -Commit <C> -Upload`（便携 Node v22.23.4），先空跑，再上传六个对象，HEAD 全部 200、大小一致；下载回来的 x64 zip、`SHA256SUMS`、`latest.json`、两个脚本与本地逐字节相同；`published.sha256` 增加三行。
+- **官网**：CellProxy `42315d6`（`changelog.json` 加 Windows 1.2.0 三种语言，`release-windows.json` 取自 CI 数据，隐私政策见第 8 节），直接推送到 `main`（基于 `661d830`）。本机构建方式同 1.1.0（LF 工作区、ffprobe 包装脚本）；`check.py` 21 项和 `--windows-release` 全部 PASS，`npm test` 通过。部署前和线上逐页比对：除 Cloudflare 自己插入的统计脚本外，只有三种语言的首页（版本号）、下载页（链接、大小、SHA-256、zip 安装命令）、更新日志页（新增 1.2.0）和隐私政策页不同，其余与线上相同，说明 CellProxy main 上没有未部署的网站改动。部署为 cellglide-site 版本 `e7865c2d-6a99-4a04-b067-3b7af6feadcf`，部署后再比对，30 个页面与构建结果相同；两个 zip 直链 200。
+- 没有做：微软误报申诉、线上一行命令安装的冒烟、ARM64 真机。
