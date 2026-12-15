@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The wireless connection under the connect button (overview and panel): "Connect Wirelessly" (or "Try Again"),
-     the steps card while the iPhone is awaited (network name, password with Copy, three steps, the note), the
+     the steps card while the iPhone is awaited (network name, password with Copy, the QR code, three steps, the note), the
      code's button while pairing, the hint while reconnecting, a failure's reason, and Cancel. Every text is
      the DLL's; filled in code from the WirelessViewModel. -->
 <UserControl
@@ -34,6 +34,14 @@
                 <Button x:Name="CopyButton" Grid.Row="1" Grid.Column="2" FontSize="12" Padding="8,2,8,3" VerticalAlignment="Center"
                         AutomationProperties.LiveSetting="Polite" Click="OnCopyClick" />
             </Grid>
+            <!-- The network as a QR code for the iPhone's Camera: dark on white in either theme, with its quiet
+                 zone (the frame's padding), and the caption under it. -->
+            <StackPanel x:Name="QrBox" Spacing="4" HorizontalAlignment="Left" Visibility="Collapsed">
+                <Border x:Name="QrFrame" Background="White" CornerRadius="4" HorizontalAlignment="Left">
+                    <Path x:Name="QrPath" Fill="Black" />
+                </Border>
+                <TextBlock x:Name="QrCaption" TextWrapping="Wrap" />
+            </StackPanel>
             <StackPanel x:Name="StepsList" Spacing="4" />
             <TextBlock x:Name="NoteText" TextWrapping="Wrap" />
             <TextBlock x:Name="UnavailableText" TextWrapping="Wrap" Visibility="Collapsed" />

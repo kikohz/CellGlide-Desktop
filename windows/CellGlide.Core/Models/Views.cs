@@ -204,10 +204,57 @@ public sealed record WirelessInfoView(
     string Passphrase,
     IReadOnlyList<string> Steps,
     string Note,
-    IReadOnlyList<PairedPhoneView> Paired)
+    IReadOnlyList<PairedPhoneView> Paired,
+    JoinQrView? JoinQr,
+    string JoinQrCaption)
 {
     /// <summary>Never prints the password.</summary>
     public override string ToString() => $"WirelessInfoView {{ Ssid = {Ssid}, Passphrase = <hidden> }}";
+}
+
+/// <summary>
+/// The network as a QR code the iPhone's Camera offers to join: <see cref="Size"/> rows of <see cref="Size"/>
+/// modules, row by row from the top left, '1' dark, without the quiet zone.
+/// </summary>
+public sealed record JoinQrView(int Size, string Modules)
+{
+    /// <summary>The modules carry the password: never printed.</summary>
+    public override string ToString() => $"JoinQrView {{ Size = {Size}, Modules = <hidden> }}";
+
+    /// <summary>Whether the module at <paramref name="row"/>, <paramref name="column"/> is dark.</summary>
+    public bool IsDark(int row, int column) => Modules[row * Size + column] == '1';
+
+    /// <summary>
+    /// The dark modules as runs along each row (row, first column, length), drawn as one rectangle each; empty
+    /// when <see cref="Modules"/> isn't <see cref="Size"/> squared.
+    /// </summary>
+    public IReadOnlyList<(int Row, int Column, int Length)> DarkRuns()
+    {
+        var runs = new List<(int, int, int)>();
+        if (Size <= 0 || Modules.Length != Size * Size)
+        {
+            return runs;
+        }
+        for (var row = 0; row < Size; row++)
+        {
+            var column = 0;
+            while (column < Size)
+            {
+                if (!IsDark(row, column))
+                {
+                    column++;
+                    continue;
+                }
+                var start = column;
+                while (column < Size && IsDark(row, column))
+                {
+                    column++;
+                }
+                runs.Add((row, start, column - start));
+            }
+        }
+        return runs;
+    }
 }
 
 // ---- views/history.rs ----

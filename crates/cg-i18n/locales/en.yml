@@ -540,6 +540,7 @@ wireless:
   info:
     ssid: "Network name"
     passphrase: "Password"
+    scan: "Scan with the iPhone's Camera to join"
   cli:
     confirm_prompt: "Does the iPhone show the same code? (y/N)"
     not_terminal: "Can't ask here (not a terminal). The code can only be confirmed in a terminal or in the CellGlide app, so this wireless attempt is cancelled."

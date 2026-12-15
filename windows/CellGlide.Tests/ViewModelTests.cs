@@ -1015,6 +1015,43 @@ public class ViewModelTests
         Assert.DoesNotContain(InfoReply().Passphrase, InfoReply().ToString());
     }
 
+    [Fact]
+    public void The_info_reply_has_the_join_qr_code_as_runs_of_dark_modules()
+    {
+        var info = InfoReply();
+        var qr = Assert.IsType<JoinQrView>(info.JoinQr);
+        Assert.Equal(33, qr.Size);
+        Assert.Equal(33 * 33, qr.Modules.Length);
+        Assert.False(string.IsNullOrEmpty(info.JoinQrCaption));
+        // The runs cover exactly the dark modules, each run once, within its row.
+        var covered = new bool[qr.Size, qr.Size];
+        foreach (var (row, column, length) in qr.DarkRuns())
+        {
+            Assert.True(length > 0 && column + length <= qr.Size);
+            for (var c = column; c < column + length; c++)
+            {
+                Assert.False(covered[row, c]);
+                covered[row, c] = true;
+            }
+        }
+        for (var row = 0; row < qr.Size; row++)
+        {
+            for (var column = 0; column < qr.Size; column++)
+            {
+                Assert.Equal(qr.IsDark(row, column), covered[row, column]);
+            }
+        }
+        // The top-left finder pattern's first row is one run of seven.
+        Assert.Contains((0, 0, 7), qr.DarkRuns());
+        // A malformed matrix draws nothing; the modules are never printed.
+        Assert.Empty(new JoinQrView(3, "101").DarkRuns());
+        Assert.DoesNotContain(qr.Modules, qr.ToString());
+        // No wireless here: no code.
+        var unavailable = ((WirelessValue)((ReplyOk)Assert.IsType<ReplyEvent>(
+            Samples.Event("reply_wireless_unavailable.json")).Result).Value).View;
+        Assert.Null(unavailable.JoinQr);
+    }
+
     sealed class ThrowingDispatcher : IUiDispatcher
     {
         public void Post(Action action) => throw new InvalidOperationException("ui thread gone");

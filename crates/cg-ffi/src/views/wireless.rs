@@ -95,6 +95,28 @@ pub struct WirelessInfoView {
     /// "The iPhone may say this network has no internet…".
     pub note: String,
     pub paired: Vec<PairedPhoneView>,
+    /// The network as a QR code the iPhone's Camera offers to join; `None` with no steps.
+    pub join_qr: Option<Box<JoinQrView>>,
+    /// "Scan with the iPhone's Camera to join", under the QR code.
+    pub join_qr_caption: String,
+}
+
+/// A QR code's modules: `size` rows of `size`, row by row from the top left, '1' dark and '0'
+/// light, without the quiet zone (the app draws that).
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+pub struct JoinQrView {
+    pub size: u32,
+    pub modules: String,
+}
+
+/// The modules carry the password: never printed.
+impl std::fmt::Debug for JoinQrView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JoinQrView")
+            .field("size", &self.size)
+            .field("modules", &"<hidden>")
+            .finish()
+    }
 }
 
 impl std::fmt::Debug for WirelessInfoView {
@@ -105,6 +127,7 @@ impl std::fmt::Debug for WirelessInfoView {
             .field("passphrase", &"<hidden>")
             .field("steps", &"<hidden>")
             .field("paired", &self.paired)
+            .field("join_qr", &self.join_qr.as_ref().map(|_| "<hidden>"))
             .finish()
     }
 }
@@ -239,6 +262,11 @@ pub fn wireless_info(info: &WirelessInfo) -> WirelessInfoView {
     } else {
         Vec::new()
     };
+    let join_qr = if unavailable.is_none() {
+        join_qr(&info.ssid, &info.passphrase).map(Box::new)
+    } else {
+        None
+    };
     WirelessInfoView {
         unavailable,
         ssid: info.ssid.clone(),
@@ -246,7 +274,45 @@ pub fn wireless_info(info: &WirelessInfo) -> WirelessInfoView {
         steps,
         note: describe::wireless_note(),
         paired: paired(&info.paired),
+        join_qr,
+        join_qr_caption: tr("wireless.info.scan", &[]),
     }
+}
+
+/// What the iPhone's Camera reads as a Wi-Fi network to join: the de facto `WIFI:` format
+/// (ZXing's), WPA2 with the password. `\`, `;`, `,`, `:` and `"` in a field are escaped with a
+/// backslash.
+fn join_payload(ssid: &str, passphrase: &str) -> String {
+    fn escape(field: &str) -> String {
+        let mut out = String::with_capacity(field.len());
+        for c in field.chars() {
+            if matches!(c, '\\' | ';' | ',' | ':' | '"') {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out
+    }
+    format!("WIFI:T:WPA;S:{};P:{};;", escape(ssid), escape(passphrase))
+}
+
+/// The network's QR code (error correction M); `None` without a name or password.
+fn join_qr(ssid: &str, passphrase: &str) -> Option<JoinQrView> {
+    if ssid.is_empty() || passphrase.is_empty() {
+        return None;
+    }
+    let payload = join_payload(ssid, passphrase);
+    let code =
+        qrcode::QrCode::with_error_correction_level(payload.as_bytes(), qrcode::EcLevel::M).ok()?;
+    let modules = code
+        .to_colors()
+        .iter()
+        .map(|c| if *c == qrcode::Color::Dark { '1' } else { '0' })
+        .collect();
+    Some(JoinQrView {
+        size: u32::try_from(code.width()).ok()?,
+        modules,
+    })
 }
 
 #[cfg(test)]
@@ -544,5 +610,45 @@ mod tests {
         };
         let v = wireless_info(&none);
         assert!(v.unavailable.is_some() && v.steps.is_empty());
+        assert_eq!(v.join_qr, None);
+    }
+
+    #[test]
+    fn the_join_payload_is_the_camera_wifi_format() {
+        assert_eq!(
+            join_payload("CellGlide-AB12", "test-pass-0000"),
+            "WIFI:T:WPA;S:CellGlide-AB12;P:test-pass-0000;;"
+        );
+        // The format's special characters are escaped.
+        assert_eq!(
+            join_payload("a;b", r#"p\a,s:s"w;"#),
+            r#"WIFI:T:WPA;S:a\;b;P:p\\a\,s\:s\"w\;;;"#
+        );
+    }
+
+    #[test]
+    fn the_info_reply_has_the_join_qr_code() {
+        let _g = en();
+        let v = wireless_info(&info());
+        let qr = v.join_qr.as_ref().expect("a QR code");
+        // 46 bytes: version 4 (33 modules) at level M.
+        assert_eq!(qr.size, 33);
+        assert_eq!(qr.modules.len(), 33 * 33);
+        assert!(qr.modules.bytes().all(|b| b == b'0' || b == b'1'));
+        // The finder pattern's top row, top left: seven dark modules, then the light separator.
+        assert_eq!(&qr.modules[..8], "11111110");
+        assert_eq!(v.join_qr_caption, "Scan with the iPhone's Camera to join");
+        // The same matrix the encoder gives for the payload.
+        let code = qrcode::QrCode::with_error_correction_level(
+            join_payload("CellGlide-AB12", "test-pass-0000").as_bytes(),
+            qrcode::EcLevel::M,
+        )
+        .expect("encodes");
+        assert_eq!(usize::try_from(qr.size).expect("fits"), code.width());
+        // Never printed.
+        assert!(!format!("{v:?}").contains(&qr.modules));
+        // No name or password: no code.
+        assert_eq!(join_qr("", "test-pass-0000"), None);
+        assert_eq!(join_qr("CellGlide-AB12", ""), None);
     }
 }

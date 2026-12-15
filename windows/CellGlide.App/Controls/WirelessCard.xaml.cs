@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace CellGlide.App.Controls;
 
@@ -16,7 +17,7 @@ namespace CellGlide.App.Controls;
 /// <list type="bullet">
 /// <item>offered: "Connect Wirelessly" (after a failure "Try Again", under the failure's title and reason);</item>
 /// <item>opening the network and waiting for the iPhone: the steps card (network name, password with Copy, the
-/// three steps and the note; the password comes with the info the view model asks for while the card is
+/// QR code the iPhone's Camera joins from, the three steps and the note; the password comes with the info the view model asks for while the card is
 /// shown) and Cancel;</item>
 /// <item>pairing: "Check the Code", which opens the code dialog in the main window (<see cref="ShowCode"/>), and
 /// Cancel;</item>
@@ -31,6 +32,9 @@ public sealed partial class WirelessCard : UserControl
 {
     WirelessViewModel? _wireless;
     readonly CopyFeedback _copy;
+    // The QR code drawn last and its module size, so a render with the same ones keeps the geometry.
+    JoinQrView? _qrDrawn;
+    double _qrModule;
 
     public WirelessCard()
     {
@@ -137,6 +141,7 @@ public sealed partial class WirelessCard : UserControl
         CopyFeedback.SetLabel(CopyButton, info is not null && _copy.IsCopied(info.Passphrase));
         AutomationProperties.SetHelpText(CopyButton, L.T("wireless.info.passphrase"));
         CopyButton.Visibility = Show.Visible(info is not null);
+        RenderQr(view?.ShowSteps == true && unavailable is null ? info?.JoinQr : null, info?.JoinQrCaption ?? "");
         var steps = info?.Steps ?? [];
         if (StepsList.Children.Count != steps.Count
             || !StepsList.Children.OfType<TextBlock>().Select(t => t.Text).SequenceEqual(steps.Select((s, i) => $"{i + 1}. {s}")))
@@ -188,6 +193,44 @@ public sealed partial class WirelessCard : UserControl
         Show.SetEnabled(
             [(StartButton, !starting), (CancelButton, !cancelling)],
             [StartButton, ShowCodeButton, CancelButton]);
+    }
+
+    /// <summary>
+    /// The QR code: one rectangle per run of dark modules, all in one geometry (filled as a whole, so no seams
+    /// between modules), in whole pixels per module, with a quiet zone of four modules.
+    /// </summary>
+    void RenderQr(JoinQrView? qr, string caption)
+    {
+        QrBox.Visibility = Show.Visible(qr is not null);
+        QrCaption.Text = caption;
+        QrCaption.FontSize = Compact ? 11 : 12;
+        QrCaption.Style = Show.ThemeStyle("SecondaryText");
+        AutomationProperties.SetName(QrFrame, caption);
+        double module = Compact ? 3 : 4;
+        if (qr is null)
+        {
+            QrPath.Data = null;
+            _qrDrawn = null;
+            return;
+        }
+        if (ReferenceEquals(qr, _qrDrawn) && module == _qrModule)
+        {
+            return;
+        }
+        var group = new GeometryGroup { FillRule = FillRule.Nonzero };
+        foreach (var (row, column, length) in qr.DarkRuns())
+        {
+            group.Children.Add(new RectangleGeometry
+            {
+                Rect = new Windows.Foundation.Rect(column * module, row * module, length * module, module),
+            });
+        }
+        QrPath.Data = group;
+        QrPath.Width = qr.Size * module;
+        QrPath.Height = qr.Size * module;
+        QrFrame.Padding = new Thickness(4 * module);
+        _qrDrawn = qr;
+        _qrModule = module;
     }
 
     async void OnStartClick(object sender, RoutedEventArgs e)

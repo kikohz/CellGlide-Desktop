@@ -11,7 +11,9 @@
         "passphrase": "",
         "steps": [],
         "note": "The iPhone may say this network has no internet connection. That's expected: the internet comes over cellular.",
-        "paired": []
+        "paired": [],
+        "join_qr": null,
+        "join_qr_caption": "Scan with the iPhone's Camera to join"
       }
     }
   }

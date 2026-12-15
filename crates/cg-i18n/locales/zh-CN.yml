@@ -540,6 +540,7 @@ wireless:
   info:
     ssid: "网络名"
     passphrase: "密码"
+    scan: "用 iPhone 相机扫码加入"
   cli:
     confirm_prompt: "iPhone 上显示的验证码一致吗？(y/N)"
     not_terminal: "这里无法询问（不是终端）。验证码只能在终端或 CellGlide 应用里确认，所以这次无线连接已取消。"

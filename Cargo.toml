@@ -43,6 +43,8 @@ libc = "0.2"
 nix = { version = "0.31", features = ["user", "fs", "hostname"] }
 openssl = { version = "0.10.82", features = ["vendored"] }
 plist = "1.10"
+# The steps card's Wi-Fi QR code: the matrix only, no image output.
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
 rust-i18n = "4.2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
