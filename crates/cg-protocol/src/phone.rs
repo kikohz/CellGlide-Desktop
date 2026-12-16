@@ -260,6 +260,26 @@ pub struct BatteryReport {
     pub design_capacity: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub full_charge_capacity: Option<i64>,
+    // For the phone app's charging page; each rounded to two decimals, left out when the gauge
+    // doesn't say.
+    /// What the phone itself uses while plugged in, W.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_watts: Option<f64>,
+    /// Lost in the charger, on top of the input, W.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loss_watts: Option<f64>,
+    /// Battery voltage, V.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub battery_voltage: Option<f64>,
+    /// Battery current, A; negative while discharging.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub battery_current: Option<f64>,
+    /// The voltage the power source settled on (5 V, 9 V…).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapter_voltage: Option<f64>,
+    /// Battery temperature, °C.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
     /// Each SIM's carrier bundle and network code as lockdown lists them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sims: Option<Vec<BatteryReportSim>>,
@@ -294,6 +314,12 @@ impl Default for BatteryReport {
             cycles: None,
             design_capacity: None,
             full_charge_capacity: None,
+            system_watts: None,
+            loss_watts: None,
+            battery_voltage: None,
+            battery_current: None,
+            adapter_voltage: None,
+            temperature: None,
             sims: None,
         }
     }

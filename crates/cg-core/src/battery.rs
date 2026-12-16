@@ -107,6 +107,19 @@ pub fn reading_from_registry(registry: &Dictionary) -> Option<BatteryReading> {
     let capacity = int(battery.get("FullChargeCapacity")).or(full);
     let remaining =
         int(battery.get("RemainingCapacity")).or_else(|| int(battery.get("TrueRemainingCapacity")));
+    // For the phone app's charging page (the Mac's PhoneBattery). The phone shows the system
+    // load only while plugged in, so the Mac's fallbacks for a phone on battery are not needed.
+    let plugged_milli = |value: Option<&Value>| {
+        external_connected
+            .then(|| int(value).filter(|m| *m > 0))
+            .flatten()
+            .map(|m| m as f64 / 1000.0)
+    };
+    let system_watts = plugged_milli(telemetry.get("SystemLoad"));
+    let loss_watts = plugged_milli(telemetry.get("AdapterEfficiencyLoss"));
+    let adapter_voltage = plugged_milli(adapter.get("AdapterVoltage"));
+    let battery_voltage = voltage.filter(|mv| *mv > 0).map(|mv| mv as f64 / 1000.0);
+    let battery_current = battery_voltage.and(amperage).map(|ma| ma as f64 / 1000.0);
     let minutes_to_full = match (watts, capacity, remaining, voltage) {
         (Some(w), Some(c), Some(r), Some(mv)) if w >= 0.5 && c > r => {
             let missing_wh = (c - r) as f64 * mv as f64 / 1_000_000.0;
@@ -129,7 +142,17 @@ pub fn reading_from_registry(registry: &Dictionary) -> Option<BatteryReading> {
         input_watts,
         minutes_to_full,
         temperature,
+        system_watts,
+        loss_watts,
+        battery_voltage,
+        battery_current,
+        adapter_voltage,
     })
+}
+
+/// Two decimals: the report's frame is capped at `MAX_BATTERY_FRAME`.
+fn rounded(value: Option<f64>) -> Option<f64> {
+    value.map(|v| (v * 100.0).round() / 100.0)
 }
 
 /// What the phone app is sent on port 8091, as the Mac builds it; `None` without a battery reading.
@@ -158,6 +181,12 @@ pub fn report(usb: &UsbPhone) -> Option<BatteryReport> {
         cycles: reading.cycles.map(i64::from),
         design_capacity: reading.design_capacity.map(i64::from),
         full_charge_capacity: reading.full_charge_capacity.map(i64::from),
+        system_watts: rounded(reading.system_watts),
+        loss_watts: rounded(reading.loss_watts),
+        battery_voltage: rounded(reading.battery_voltage),
+        battery_current: rounded(reading.battery_current),
+        adapter_voltage: rounded(reading.adapter_voltage),
+        temperature: rounded(reading.temperature),
         sims: (!sims.is_empty()).then_some(sims),
         ..BatteryReport::default()
     })
@@ -595,6 +624,163 @@ mod tests {
         };
         assert_eq!(super::report(&no_sims).unwrap().sims, None);
         assert_eq!(super::report(&UsbPhone::default()), None);
+    }
+
+    /// Plugged in: what the charging page shows from the telemetry, the battery and the adapter.
+    #[test]
+    fn charging_page_details_while_plugged_in() {
+        let mut registry = charging();
+        registry.insert(
+            "PowerTelemetryData".into(),
+            Value::Dictionary(dict([
+                ("SystemPowerIn", int(4977)),
+                ("BatteryPower", int(2563)),
+                ("SystemLoad", int(2414)),
+                ("AdapterEfficiencyLoss", int(574)),
+            ])),
+        );
+        let reading = read(&registry);
+        assert_eq!(reading.system_watts, Some(2.414));
+        assert_eq!(reading.loss_watts, Some(0.574));
+        assert_eq!(reading.battery_voltage, Some(4.207));
+        // InstantAmperage first.
+        assert_eq!(reading.battery_current, Some(0.609));
+        assert_eq!(reading.adapter_voltage, Some(5.0));
+
+        // Amperage when there is no InstantAmperage; zero readings are left out.
+        registry.remove("InstantAmperage");
+        registry.insert(
+            "PowerTelemetryData".into(),
+            Value::Dictionary(dict([
+                ("SystemLoad", int(0)),
+                ("AdapterEfficiencyLoss", int(0)),
+            ])),
+        );
+        let reading = read(&registry);
+        assert_eq!(reading.battery_current, Some(0.542));
+        assert_eq!(reading.system_watts, None);
+        assert_eq!(reading.loss_watts, None);
+    }
+
+    /// On battery: the battery's own details only, the current negative.
+    #[test]
+    fn unplugged_keeps_only_the_battery_details() {
+        let mut registry = charging();
+        registry.insert("ExternalConnected".into(), Value::Boolean(false));
+        registry.insert("IsCharging".into(), Value::Boolean(false));
+        registry.insert("InstantAmperage".into(), int(-261));
+        registry.insert(
+            "PowerTelemetryData".into(),
+            Value::Dictionary(dict([
+                ("SystemLoad", int(1195)),
+                ("AdapterEfficiencyLoss", int(300)),
+            ])),
+        );
+        let reading = read(&registry);
+        assert_eq!(reading.system_watts, None);
+        assert_eq!(reading.loss_watts, None);
+        assert_eq!(reading.adapter_voltage, None);
+        assert_eq!(reading.battery_voltage, Some(4.207));
+        assert_eq!(reading.battery_current, Some(-0.261));
+
+        // No voltage: no current either.
+        registry.remove("Voltage");
+        let reading = read(&registry);
+        assert_eq!(reading.battery_voltage, None);
+        assert_eq!(reading.battery_current, None);
+        registry.insert("Voltage".into(), int(0));
+        assert_eq!(read(&registry).battery_current, None);
+    }
+
+    #[test]
+    fn report_rounds_the_details_and_leaves_out_what_is_missing() {
+        let reading = BatteryReading {
+            level: Some(80),
+            system_watts: Some(2.4146),
+            loss_watts: Some(0.575_1),
+            battery_voltage: Some(4.207),
+            battery_current: Some(-0.2616),
+            adapter_voltage: Some(9.0),
+            temperature: Some(38.156),
+            ..BatteryReading::default()
+        };
+        let usb = UsbPhone {
+            battery: Some(reading),
+            ..UsbPhone::default()
+        };
+        let report = report(&usb).unwrap();
+        assert_eq!(report.system_watts, Some(2.41));
+        assert_eq!(report.loss_watts, Some(0.58));
+        assert_eq!(report.battery_voltage, Some(4.21));
+        assert_eq!(report.battery_current, Some(-0.26));
+        assert_eq!(report.adapter_voltage, Some(9.0));
+        assert_eq!(report.temperature, Some(38.16));
+        let line = String::from_utf8(report.line().unwrap()).unwrap();
+        for key in [
+            r#""systemWatts":2.41"#,
+            r#""lossWatts":0.58"#,
+            r#""batteryVoltage":4.21"#,
+            r#""batteryCurrent":-0.26"#,
+            r#""adapterVoltage":9.0"#,
+            r#""temperature":38.16"#,
+        ] {
+            assert!(line.contains(key), "{key} in {line}");
+        }
+
+        // The charging fixture has no telemetry or temperature: those keys are absent, not 0 or null.
+        let plain = UsbPhone {
+            battery: Some(read(&charging())),
+            ..UsbPhone::default()
+        };
+        let line = String::from_utf8(super::report(&plain).unwrap().line().unwrap()).unwrap();
+        for key in ["systemWatts", "lossWatts", "temperature", "null"] {
+            assert!(!line.contains(key), "{key} in {line}");
+        }
+        assert!(
+            line.contains(r#""batteryVoltage":4.21"#) && line.contains(r#""adapterVoltage":5.0"#)
+        );
+    }
+
+    /// Every field at once, with long readings and four SIMs, still fits one frame.
+    #[test]
+    fn a_full_report_fits_the_frame() {
+        let reading = BatteryReading {
+            level: Some(100),
+            charging: true,
+            external_connected: true,
+            fully_charged: true,
+            watts: Some(12.345_678_9),
+            adapter_watts: Some(100),
+            wireless: true,
+            health: Some(0.987_654_321),
+            cycles: Some(99_999),
+            design_capacity: Some(99_999),
+            full_charge_capacity: Some(99_999),
+            input_watts: Some(12.345_678_9),
+            minutes_to_full: Some(99_999),
+            temperature: Some(-12.345),
+            system_watts: Some(-123.456_7),
+            loss_watts: Some(-123.456_7),
+            battery_voltage: Some(-123.456_7),
+            battery_current: Some(-123.456_7),
+            adapter_voltage: Some(-123.456_7),
+        };
+        let sim = SimCarrier {
+            bundle: Some("com.apple.Verizon_Wireless_aio_NR_US_LTE".into()),
+            mcc: Some("310".into()),
+            mnc: Some("410".into()),
+        };
+        let usb = UsbPhone {
+            sims: vec![sim.clone(), sim.clone(), sim.clone(), sim],
+            battery: Some(reading),
+            ..UsbPhone::default()
+        };
+        let line = report(&usb).unwrap().line().expect("fits");
+        assert!(
+            line.len() <= cg_protocol::phone::MAX_BATTERY_FRAME,
+            "{}",
+            line.len()
+        );
     }
 
     /// Lockdown is USB only: on the wireless link the watcher ends at once, opening nothing.

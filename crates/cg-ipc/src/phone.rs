@@ -134,6 +134,21 @@ pub struct BatteryReading {
     pub minutes_to_full: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f64>,
+    /// What the phone itself uses while plugged in, W.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_watts: Option<f64>,
+    /// Lost in the charger while plugged in, W.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loss_watts: Option<f64>,
+    /// V.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub battery_voltage: Option<f64>,
+    /// A; negative while discharging. Only with a voltage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub battery_current: Option<f64>,
+    /// The power source's voltage while plugged in, V.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapter_voltage: Option<f64>,
 }
 
 /// A phone's name and model as the user knows it, by serial.
