@@ -117,7 +117,7 @@ fn dialog(marked: &str, installed: &str) -> UpdateDialogView {
         changelog_label: tr("update.changelog", &[]),
         changelog_url: format!("{site}/changelog/#windows"),
         download_label: tr("update.download", &[]),
-        download_url: "https://cellglide.com/download/#windows".into(),
+        download_url: format!("{site}/download/#windows"),
         close: tr("update.close", &[]),
         skip: tr("update.skip", &[]),
     }
@@ -186,6 +186,10 @@ mod tests {
         assert_eq!(
             dialog.changelog_url,
             "https://cellglide.com/zh/changelog/#windows"
+        );
+        assert_eq!(
+            dialog.download_url,
+            "https://cellglide.com/zh/download/#windows"
         );
         assert_eq!(view.banner.as_deref(), Some("CellGlide 1.3.0 已发布"));
     }
