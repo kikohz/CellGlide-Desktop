@@ -8,6 +8,7 @@ pub mod net;
 pub mod paths;
 pub mod prefs;
 pub mod speed;
+pub mod update;
 pub mod uplink;
 
 /// Why a tool could not produce a result.
