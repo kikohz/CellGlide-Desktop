@@ -211,6 +211,7 @@ public class ViewModelTests
         var update = new UpdateViewModel(hub);
         var dialogs = new List<UpdateDialogView>();
         update.DialogRequested += dialogs.Add;
+        core.Raise(new UpdateEvent(UpdateSample("update_available.json")));    // the DLL emits the view before replying
         await update.CheckCommand.ExecuteAsync(null);
         Assert.IsType<UpdateCheckCommand>(Assert.Single(core.Sent));
         Assert.Equal("1.3.0", update.View!.Version);
@@ -220,13 +221,24 @@ public class ViewModelTests
     [Fact]
     public async Task ManualCheckCurrentDoesNotRequestDialog()
     {
-        var (_, hub) = Fake(autoReply: new ReplyOk(new UpdateValue(UpdateSample("update_current.json"))));
+        var (core, hub) = Fake(autoReply: new ReplyOk(new UpdateValue(UpdateSample("update_current.json"))));
         var update = new UpdateViewModel(hub);
         var dialogs = 0;
         update.DialogRequested += _ => dialogs++;
+        core.Raise(new UpdateEvent(UpdateSample("update_current.json")));
         await update.CheckCommand.ExecuteAsync(null);
         Assert.Equal(UpdatePhase.Current, update.View!.Phase);
         Assert.Equal(0, dialogs);
+    }
+
+    [Fact]
+    public async Task ManualCheckReplyDoesNotOverwriteNewerEvent()
+    {
+        var (core, hub) = Fake(autoReply: new ReplyOk(new UpdateValue(UpdateSample("update_current.json"))));
+        var update = new UpdateViewModel(hub);
+        core.Raise(new UpdateEvent(UpdateSample("update_available.json")));
+        await update.CheckCommand.ExecuteAsync(null);
+        Assert.Equal(UpdatePhase.Available, update.View!.Phase);
     }
 
     [Fact]

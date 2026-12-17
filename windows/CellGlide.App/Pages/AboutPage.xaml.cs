@@ -68,7 +68,7 @@ public sealed partial class AboutPage : Page
         // The update check's line (empty before the first check: then only the button), a link while a new version is available.
         var update = _update.View;
         var line = update?.About ?? "";
-        var available = update?.Phase == UpdatePhase.Available && update.Dialog is not null;
+        var available = update?.Dialog is not null;   // a newer version is known, whatever a later check did
         UpdateRow.Visibility = Show.Visible(update);
         UpdateText.Text = available ? "" : line;
         UpdateText.Visibility = Show.Visible(available ? "" : line);

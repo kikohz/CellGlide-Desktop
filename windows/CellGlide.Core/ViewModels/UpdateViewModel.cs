@@ -39,7 +39,7 @@ public sealed class UpdateViewModel : CoreViewModel
     {
         if (await RunAsync(new UpdateCheckCommand()) is UpdateValue value)
         {
-            View = value.View;
+            // View comes from the hub's Update event (the DLL emits it before replying); the reply may be older than a newer event.
             if (value.View is { Phase: UpdatePhase.Available, Dialog: { } dialog })
             {
                 DialogRequested?.Invoke(dialog);

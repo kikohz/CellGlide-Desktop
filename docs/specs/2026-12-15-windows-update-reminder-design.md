@@ -82,14 +82,15 @@ Windows 版靠官网 zip 或 `irm https://pkg.cellglide.com/install.ps1 | iex` �
 
 **Rust**
 - `cg-tools`（或新模块）：`latest.json` 解析、semver 比较、检查是否到期。纯函数，带单元测试。
-- `cg-tools::prefs::Prefs` 新增 `check_updates: bool`（默认 true）和 `skipped_update: Option<String>`，两个字段都加 `#[serde(default)]`，旧 prefs.json 照样能读。Linux 的 cg-gui 共用这个结构体，但不使用这两个字段。
-- 检查记录放在 `%LOCALAPPDATA%\CellGlide\update.json`：`{"checked_at", "latest", "test_build"}`。写入方式和 GeoIP 的 `mark_checked` 一样，写坏了或读不出来就当作从没检查过。
+- `cg-tools::prefs::Prefs` 只新增 `check_updates: bool`（默认 true），加 `#[serde(default)]`，旧 prefs.json 照样能读。Linux 的 cg-gui 共用这个结构体，但不使用这个字段。
+- 检查记录和忽略的版本都放在 `%LOCALAPPDATA%\CellGlide\update.json`：`{checked_at, latest, skipped}`。`skipped` 不放进 Prefs，因为 C# 的 `SetPrefs` 会整份写回 prefs，可能把刚记下的忽略冲掉。写入方式和 GeoIP 的 `mark_checked` 一样，写坏了或读不出来就当作从没检查过。
 - `cg-ffi/src/update.rs`：
-  - `Command::UpdateCheck { manual: bool }` → 回复 `ReplyValue::Update { view }`。
-  - `Event::Update { view: UpdateView }`：有变化（新结果、忽略、开关变化）时发出。
-  - `UpdateView { state: available|current|failed|unknown, version, test_build, banner: bool, tray: bool, about_text, dialog: {title, body, command, changelog_url, download_url}, … }`。所有文案都在 Rust 里由 `tr!` 生成。
-  - `Command::UpdateSkip { version }`：写入 `skipped_update`，再发出 `Event::Update`。
+  - 命令：`UpdateWatch`（开始后台定时检查）、`UpdateCheck`（手动检查）→ 回复 `ReplyValue::Update { view }`；`UpdateSkip { version }`。
+  - `Event::Update { view }`：有变化（新结果、忽略、开关变化）时发出；回复前 DLL 先发出同一份 view，C# 只以事件为准。
+  - `UpdateView { phase: unknown|checking|current|available|failed, version, banner, tray, about, check_label, view_label, dialog }`，`dialog` 为 `{title, body, command, changelog_url, download_url, …}`。所有文案都在 Rust 里由 `tr!` 生成。
+  - `UpdateSkip` 把版本写入 `update.json` 的 `skipped`，再发出 `Event::Update`。
   - 定时器挂在 Runtime 的 cancel token 上；DLL 卸载时随之停止。
+  - 覆盖用的环境变量 `CELLGLIDE_UPDATE_BASE`：只接受回环地址，release 构建也读取。
   - `Config` 加 `update_target`（生产环境为 `pkg.cellglide.com:443` TLS）和 `update_path`，测试时换成本地假服务器，做法同 GeoIP 的测试。
 - 文案放进 `cg-i18n/locales/{zh-CN,en}.yml` 的 `update.*`。
 
