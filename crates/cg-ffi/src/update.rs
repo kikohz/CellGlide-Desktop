@@ -154,14 +154,20 @@ async fn guarded(context: &Context, cancel: &CancellationToken, run: impl Future
     }
 }
 
-/// The first check after `update_delay`, or later if the last one is less than a day old; then
-/// one every `update_interval`, or `update_retry` after a failure. With the switch off nothing is
-/// asked; the switch is looked at again every `update_retry`.
+/// The first check after `update_delay`; then one every `update_interval`, or `update_retry`
+/// after a failure. Before each, the record is read again: while the last successful check (a
+/// manual one included) is less than a day old, nothing is asked. With the switch off nothing is
+/// asked either; the switch is looked at again every `update_retry`.
 async fn run(context: &Context) {
     let config = &context.config;
     let due = wait(&context.update.lock().record, SystemTime::now());
     tokio::time::sleep(config.update_delay.max(due)).await;
     loop {
+        let due = wait(&context.update.lock().record, SystemTime::now());
+        if !due.is_zero() {
+            tokio::time::sleep(due).await;
+            continue;
+        }
         let auto = cg_tools::prefs::load(&config.prefs_path).check_updates;
         let pause = if !auto {
             config.update_retry
@@ -646,6 +652,51 @@ mod tests {
         h.ask(Command::SetPrefs { prefs });
         assert!(h.updates().last().unwrap().banner.is_some());
         h.wait_until("a request", |h| !h.fake.asked().is_empty());
+    }
+
+    /// A check by hand counts: the automatic one due at `update_delay` waits a day after it.
+    #[test]
+    fn a_manual_check_puts_off_the_automatic_one() {
+        let delay = MS * 200;
+        let h = start(
+            "manual-first",
+            Setup {
+                delay,
+                retry: MS * 10,
+                ..Setup::default()
+            },
+        );
+        h.rt.send(Command::UpdateWatch);
+        let view = reply_view(h.ask(Command::UpdateCheck));
+        assert_eq!(view.phase, UpdatePhase::Available);
+        std::thread::sleep(delay + MS * 300);
+        let asked = h.fake.asked();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+    }
+
+    /// Turned back on, the switch still leaves a check less than a day old alone.
+    #[test]
+    fn switching_on_respects_a_recent_check() {
+        let h = start(
+            "on-recent",
+            Setup {
+                record: Some(Record {
+                    checked_at: Some(unix_now()),
+                    ..known("1.3.0")
+                }),
+                auto: false,
+                retry: MS * 10,
+                ..Setup::default()
+            },
+        );
+        h.rt.send(Command::UpdateWatch);
+        let prefs = Prefs {
+            check_updates: true,
+            ..Prefs::default()
+        };
+        h.ask(Command::SetPrefs { prefs });
+        std::thread::sleep(MS * 200);
+        assert!(h.fake.asked().is_empty());
     }
 
     #[test]
