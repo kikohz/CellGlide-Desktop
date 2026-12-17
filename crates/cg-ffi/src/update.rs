@@ -733,7 +733,11 @@ mod tests {
         assert_eq!(view.phase, UpdatePhase::Failed);
         assert_eq!(view.version.as_deref(), Some("1.3.0"));
         assert!(view.banner.is_some());
-        assert_eq!(view.about, cg_i18n::tr("update.about_failed", &[]));
+        // The About line keeps naming the known release, and stays its link.
+        assert_eq!(
+            view.about,
+            cg_i18n::tr("update.about_available", &[("v", "1.3.0")])
+        );
         let phases: Vec<UpdatePhase> = h.updates().iter().map(|v| v.phase).collect();
         assert_eq!(phases, [UpdatePhase::Checking, UpdatePhase::Failed]);
         assert_eq!(h.record(), known("1.3.0"));
