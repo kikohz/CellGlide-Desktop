@@ -72,6 +72,9 @@ public partial class App : Application
     /// <summary>The wireless connection: the overview, the panel, the settings page and the code dialog.</summary>
     public WirelessViewModel Wireless { get; private set; } = null!;
 
+    /// <summary>The update reminder: the overview's InfoBar, the panel's row, About's line and the dialog.</summary>
+    public UpdateViewModel Update { get; private set; } = null!;
+
     /// <summary>Start at login: our own value in HKCU\...\Run for this executable (StartupApproved is only read).</summary>
     public Autostart Autostart { get; private set; } = null!;
 
@@ -109,6 +112,7 @@ public partial class App : Application
         About = new AboutViewModel(Hub);
         Map = new MapViewModel(Hub);
         Wireless = new WirelessViewModel(Hub);
+        Update = new UpdateViewModel(Hub);
         Autostart = new Autostart(new RegistryRunKey(), new RegistryStartupApproved(), Environment.ProcessPath!);
         _lifetime = new AppLifetime(Hub, core, Speed, Leak);
 
@@ -120,6 +124,8 @@ public partial class App : Application
         _tray = new TrayHost(_trayId, Shell, queue, TogglePanel, () => ShowWindow(null), QuitAsync);
 
         Observe(Shell.SubscribeAsync(), "subscribe");
+        // The automatic check (only while the preference allows; the DLL decides): it reminds, never opens the dialog.
+        Observe(Update.WatchCommand.ExecuteAsync(null), "update");
         Observe(Settings.LoadAsync(), "loading preferences");
         if (!_options.Tray)
         {
@@ -187,6 +193,14 @@ public partial class App : Application
             _window.ShowCode();
         });
 
+    /// <summary>The panel's new-version row: the main window, with the update dialog; not while quitting.</summary>
+    void ShowUpdate() =>
+        _ = _gate.Open(() =>
+        {
+            _window ??= new MainWindow(Shell);
+            _window.ShowUpdate();
+        });
+
     /// <summary>
     /// The tray click or key: opens or closes the panel (created the first time); not while quitting. Opened
     /// from the keyboard, the panel shows where its focus is.
@@ -197,7 +211,7 @@ public partial class App : Application
         {
             return;
         }
-        _panel ??= new PanelWindow(Shell, Wireless, _trayId, ShowWindow, ShowCode, QuitAsync);
+        _panel ??= new PanelWindow(Shell, Wireless, Update, _trayId, ShowWindow, ShowCode, ShowUpdate, QuitAsync);
         _panel.Toggle(fromKeyboard);
     }
 

@@ -52,6 +52,52 @@ public class XBindTests
     }
 
     /// <summary>
+    /// The update reminder: the automatic check starts after the subscription; the dialog lives in the main window
+    /// only (the panel opens the window, then the dialog) and goes through Dialogs.ShowAsync; the Overview's
+    /// InfoBar skips the version only when the user closes it (not when it hides because the banner went away);
+    /// the Settings switch sends the preferences like Open on Plug does.
+    /// </summary>
+    [Fact]
+    public void The_update_reminder_is_wired_as_agreed()
+    {
+        static string Read(params string[] parts) => File.ReadAllText(Path.Combine([AppSources.AppDir, .. parts]));
+        var app = Read("App.xaml.cs");
+        Assert.Contains("Update = new UpdateViewModel(Hub)", app);
+        var subscribe = app.IndexOf("Observe(Shell.SubscribeAsync(), \"subscribe\")", StringComparison.Ordinal);
+        var watch = app.IndexOf("Observe(Update.WatchCommand.ExecuteAsync(null), \"update\")", StringComparison.Ordinal);
+        Assert.True(subscribe >= 0 && watch > subscribe, "the update watch starts after the subscription");
+
+        var dialog = Read("Shell", "UpdateDialog.cs");
+        Assert.Contains("Dialogs.ShowAsync(", dialog);
+        Assert.Contains("new CopyFeedback(", dialog);
+        Assert.Contains("Launcher.LaunchUriAsync(", dialog);
+        Assert.Contains("CloseButtonText = view.Close", dialog);
+
+        var overview = Read("Pages", "OverviewPage.xaml");
+        Assert.Contains("<InfoBar x:Name=\"UpdateBar\"", overview);
+        Assert.Contains("Severity=\"Informational\"", overview);
+        var overviewCode = Read("Pages", "OverviewPage.xaml.cs");
+        Assert.Contains("InfoBarCloseReason.CloseButton", overviewCode);
+        Assert.Contains("SkipCommand.ExecuteAsync(null)", overviewCode);
+
+        var panel = Read("Tray", "PanelWindow.xaml");
+        var update = panel.IndexOf("x:Name=\"UpdateButton\"", StringComparison.Ordinal);
+        Assert.True(update >= 0 && update < panel.IndexOf("x:Name=\"OpenButton\"", StringComparison.Ordinal), "the update row sits above Open CellGlide");
+        Assert.Contains("_showUpdate()", Read("Tray", "PanelWindow.xaml.cs"));
+        Assert.Contains("public void ShowUpdate()", Read("Shell", "MainWindow.xaml.cs"));
+
+        var about = Read("Pages", "AboutPage.xaml");
+        Assert.Contains("x:Name=\"UpdateLink\"", about);
+        Assert.Contains("x:Name=\"CheckUpdatesButton\"", about);
+        Assert.Contains("CheckCommand.ExecuteAsync(null)", Read("Pages", "AboutPage.xaml.cs"));
+
+        Assert.Contains("x:Name=\"CheckUpdatesSwitch\"", Read("Pages", "SettingsPage.xaml"));
+        var settings = Read("Pages", "SettingsPage.xaml.cs");
+        Assert.Contains("prefs with { CheckUpdates = on }", settings);
+        Assert.Contains("CheckUpdatesSwitch.IsOn = _settings.Prefs?.CheckUpdates ?? false", settings);
+    }
+
+    /// <summary>
     /// A control that goes off while it has keyboard focus leaves the user nowhere unless focus is moved: pages
     /// turn controls on and off only through Show.SetEnabled (Show.cs itself, and the tray menu's items, which
     /// are not focusable XAML controls, are the exceptions).

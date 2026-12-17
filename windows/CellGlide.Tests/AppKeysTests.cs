@@ -23,6 +23,9 @@ public class AppKeysTests
         }
         Assert.Contains("gui.badge_warning", keys);
         Assert.Contains("gui.title", keys);
+        // The update reminder's switch in Settings.
+        Assert.Contains("settings.check_updates", keys);
+        Assert.Contains("settings.check_updates_note", keys);
         foreach (var lang in new[] { "en", "zh-CN" })
         {
             using var core = NativeCore.Start(lang);

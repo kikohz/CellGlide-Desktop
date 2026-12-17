@@ -77,6 +77,10 @@
                 <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
                 <StackPanel Spacing="0">
+                    <!-- A newer version (the DLL's tray line, only while it has one): opens the main window with the update dialog. -->
+                    <Button x:Name="UpdateButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Padding="6,4,6,4" Background="Transparent" BorderThickness="0" Visibility="Collapsed"
+                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Click="OnUpdateClick" />
                     <Button x:Name="OpenButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                             Padding="6,4,6,4" Background="Transparent" BorderThickness="0"
                             Content="{x:Bind h:L.T('panel.open')}" Click="OnOpenClick" />

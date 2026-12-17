@@ -30,6 +30,14 @@
             <StackPanel MaxWidth="620" Spacing="18">
                 <TextBlock FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Text="{x:Bind h:L.T('nav.overview')}" />
 
+                <!-- A newer version (the DLL's banner, only while it has one): View opens the dialog, the close button skips the version. -->
+                <InfoBar x:Name="UpdateBar" Severity="Informational" IsClosable="True" IsOpen="False" Visibility="Collapsed"
+                         Closed="OnUpdateBarClosed">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="UpdateViewButton" Click="OnUpdateViewClick" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+
                 <StackPanel Spacing="14">
                     <!-- The state: its dot, title and sentence, strict DNS, a failed command, the button. -->
                     <Border Style="{StaticResource Card}">

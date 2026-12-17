@@ -119,7 +119,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Start at login (our Run value), and open on plug (a preference). -->
+                <!-- Start at login (our Run value), open on plug and check for updates (preferences). -->
                 <Border Style="{StaticResource Card}">
                     <StackPanel Spacing="10">
                         <Grid ColumnSpacing="12">
@@ -151,6 +151,20 @@
                             <ToggleSwitch x:Name="OpenOnPlugSwitch" Grid.Column="1" Style="{StaticResource Switch}" Toggled="OnOpenOnPlugToggled"
                                           AutomationProperties.Name="{x:Bind h:L.T('settings.open_on_plug')}"
                                           AutomationProperties.HelpText="{x:Bind h:L.T('settings.open_on_plug_note')}" />
+                        </Grid>
+                        <Rectangle Style="{StaticResource Rule}" />
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource RowLabel}" Text="{x:Bind h:L.T('settings.check_updates')}" />
+                                <TextBlock Style="{StaticResource Note}" Text="{x:Bind h:L.T('settings.check_updates_note')}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="CheckUpdatesSwitch" Grid.Column="1" Style="{StaticResource Switch}" Toggled="OnCheckUpdatesToggled"
+                                          AutomationProperties.Name="{x:Bind h:L.T('settings.check_updates')}"
+                                          AutomationProperties.HelpText="{x:Bind h:L.T('settings.check_updates_note')}" />
                         </Grid>
                     </StackPanel>
                 </Border>

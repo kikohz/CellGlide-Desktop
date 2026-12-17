@@ -178,6 +178,8 @@ public sealed partial class SettingsPage : Page
 
             // Open on plug: the app's preference.
             OpenOnPlugSwitch.IsOn = _settings.Prefs?.OpenOnPlug ?? false;
+            // Check for updates: the app's preference too.
+            CheckUpdatesSwitch.IsOn = _settings.Prefs?.CheckUpdates ?? false;
 
             // The proxy address, or that there is none yet.
             var proxy = service?.Proxy;
@@ -205,13 +207,14 @@ public sealed partial class SettingsPage : Page
                     (RegenerateButton, !busy && !_wireless.RegenerateCommand.IsRunning),
                     (AutostartSwitch, !disabled),
                     (OpenOnPlugSwitch, _settings.Prefs is not null && !_settings.SetPrefsCommand.IsRunning),
+                    (CheckUpdatesSwitch, _settings.Prefs is not null && !_settings.SetPrefsCommand.IsRunning),
                     (StrictDnsSwitch, service is not null && !_settings.SetStrictDnsCommand.IsRunning),
                     (CopyProxyButton, proxy is not null),
                 ],
                 [
                     PhoneChooser, AutoConnectSwitch, WirelessSwitch,
                     .. _pairedButtons.SelectMany(b => new Control[] { b.Repair, b.Forget }),
-                    RegenerateButton, AutostartSwitch, OpenOnPlugSwitch, StrictDnsSwitch, CopyProxyButton, Checks.RunControl,
+                    RegenerateButton, AutostartSwitch, OpenOnPlugSwitch, CheckUpdatesSwitch, StrictDnsSwitch, CopyProxyButton, Checks.RunControl,
                 ]);
 
             // DNS: the DLL's line and tone.
@@ -457,6 +460,19 @@ public sealed partial class SettingsPage : Page
         }
         // The preferences event brings the new value; a failure leaves the sentence in Error.
         await _settings.SetPrefsCommand.ExecuteAsync(prefs with { OpenOnPlug = on });
+        Render();
+    }
+
+    /// <summary>Check for updates automatically: sent like Open on Plug (the DLL starts or stops checking).</summary>
+    async void OnCheckUpdatesToggled(object sender, RoutedEventArgs e)
+    {
+        var on = CheckUpdatesSwitch.IsOn;
+        if (_rendering || _settings.Prefs is not { } prefs || prefs.CheckUpdates == on || _settings.SetPrefsCommand.IsRunning)
+        {
+            return;
+        }
+        // The preferences event brings the new value; a failure leaves the sentence in Error.
+        await _settings.SetPrefsCommand.ExecuteAsync(prefs with { CheckUpdates = on });
         Render();
     }
 

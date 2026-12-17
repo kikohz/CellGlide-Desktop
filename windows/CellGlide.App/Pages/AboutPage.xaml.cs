@@ -17,21 +17,27 @@ namespace CellGlide.App.Pages;
 /// (and again only if that failed) for the version, the Telegram link and the licenses, and shows them as they
 /// are. Telegram opens the DLL's link in the default browser; View opens <see cref="LicensesDialog"/>; Quit is
 /// the app's own quit (tray icon away, windows hidden, tests cancelled and the DLL stopped, then exit).
+/// Under the version, the update check's line (a link to the update dialog while a new version is available) and
+/// Check for Updates, off while a check runs; the dialog a check asks for is the main window's.
 /// </summary>
 public sealed partial class AboutPage : Page
 {
     readonly AboutViewModel _about;
+    readonly UpdateViewModel _update;
     readonly CopyFeedback _copy;
     bool _dialogOpen;
 
-    public AboutPage(AboutViewModel about)
+    public AboutPage(AboutViewModel about, UpdateViewModel update)
     {
         _about = about;
+        _update = update;
         _copy = new CopyFeedback(Render);
         InitializeComponent();
         Icon.Source = new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon-128.png")));
         about.PropertyChanged += OnChanged;
         about.LoadCommand.PropertyChanged += OnChanged;
+        update.PropertyChanged += OnChanged;
+        update.CheckCommand.PropertyChanged += OnChanged;
         Loaded += (_, _) =>
         {
             Show.Changed -= Render;
@@ -45,6 +51,7 @@ public sealed partial class AboutPage : Page
         };
         Unloaded += (_, _) => Show.Changed -= Render;
         Show.AnnounceChanges(ErrorLine);
+        Show.AnnounceChanges(UpdateText);
         Render();
     }
 
@@ -53,9 +60,23 @@ public sealed partial class AboutPage : Page
     void Render()
     {
         var about = _about.About;
-        ErrorLine.Text = _about.Error ?? "";
+        var error = _about.Error ?? _update.Error;
+        ErrorLine.Text = error ?? "";
         ErrorLine.Foreground = Show.Brush(Tone.Red);
-        ErrorLine.Visibility = Show.Visible(_about.Error);
+        ErrorLine.Visibility = Show.Visible(error);
+
+        // The update check's line (empty before the first check: then only the button), a link while a new version is available.
+        var update = _update.View;
+        var line = update?.About ?? "";
+        var available = update?.Phase == UpdatePhase.Available && update.Dialog is not null;
+        UpdateRow.Visibility = Show.Visible(update);
+        UpdateText.Text = available ? "" : line;
+        UpdateText.Visibility = Show.Visible(available ? "" : line);
+        UpdateLink.Content = available ? line : "";
+        AutomationProperties.SetName(UpdateLink, available ? line : "");
+        UpdateLink.Visibility = Show.Visible(available && line.Length > 0);
+        CheckUpdatesButton.Content = update?.CheckLabel ?? "";
+        var checking = _update.CheckCommand.IsRunning || update?.Phase == UpdatePhase.Checking;
 
         VersionText.Text = about is null ? "" : L.T("about.version", "version", about.Version);
         CopyFeedback.SetLabel(CopyVersionButton, _copy.Copied is not null);
@@ -66,8 +87,13 @@ public sealed partial class AboutPage : Page
         TelegramButton.Content = about?.TelegramLabel ?? "";
         AutomationProperties.SetHelpText(TelegramButton, about?.TelegramUrl ?? "");
         Show.SetEnabled(
-            [(CopyVersionButton, about is not null), (TelegramButton, about is not null), (ShowLicensesButton, about is not null && !_dialogOpen)],
-            [CopyVersionButton, TelegramButton, ShowLicensesButton, QuitButton]);
+            [
+                (CopyVersionButton, about is not null),
+                (CheckUpdatesButton, update is not null && !checking),
+                (TelegramButton, about is not null),
+                (ShowLicensesButton, about is not null && !_dialogOpen),
+            ],
+            [CopyVersionButton, UpdateLink, CheckUpdatesButton, TelegramButton, ShowLicensesButton, QuitButton]);
     }
 
     void OnCopyVersionClick(object sender, RoutedEventArgs e)
@@ -75,6 +101,24 @@ public sealed partial class AboutPage : Page
         if (_about.About is { } about)
         {
             _copy.Copy(about.Version, CopyVersionButton);
+        }
+    }
+
+    /// <summary>"Check for Updates": the DLL's check now; when it finds a new version, the main window shows the dialog.</summary>
+    async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        if (_update.CheckCommand.CanExecute(null) && !_update.CheckCommand.IsRunning)
+        {
+            await _update.CheckCommand.ExecuteAsync(null);
+        }
+    }
+
+    /// <summary>The line while a new version is available: the update dialog.</summary>
+    void OnUpdateLinkClick(object sender, RoutedEventArgs e)
+    {
+        if (_update.View?.Dialog is { } dialog && XamlRoot is { } root)
+        {
+            _ = UpdateDialog.ShowAsync(_update, dialog, root);
         }
     }
 

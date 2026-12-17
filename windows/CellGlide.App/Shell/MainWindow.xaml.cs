@@ -72,6 +72,8 @@ public sealed partial class MainWindow : Window
             content.Loaded += (_, _) => _codes.Follow();
         }
         shell.PropertyChanged += OnShellChanged;
+        // The user's own check (About's button) found a new version: the dialog, wherever the window is now.
+        App.Current.Update.DialogRequested += ShowUpdateDialog;
         // The dots' brushes follow a switch to or from high contrast.
         Show.Changed += () => ApplyBadges(repaint: true);
 
@@ -114,6 +116,39 @@ public sealed partial class MainWindow : Window
         _codes.Ask();
     }
 
+    /// <summary>The panel's new-version row: shows the window (on the page it was on) and the update dialog in it.</summary>
+    public void ShowUpdate()
+    {
+        ShowAt(null);
+        if (App.Current.Update.View?.Dialog is { } dialog)
+        {
+            ShowUpdateDialog(dialog);
+        }
+    }
+
+    /// <summary>The update dialog, once the window's content is loaded (a window made just now is not yet).</summary>
+    void ShowUpdateDialog(UpdateDialogView dialog)
+    {
+        if (Content is not FrameworkElement content)
+        {
+            return;
+        }
+        if (content.IsLoaded && content.XamlRoot is { } root)
+        {
+            _ = UpdateDialog.ShowAsync(App.Current.Update, dialog, root);
+            return;
+        }
+        void Once(object sender, RoutedEventArgs e)
+        {
+            content.Loaded -= Once;
+            if (content.XamlRoot is { } loaded)
+            {
+                _ = UpdateDialog.ShowAsync(App.Current.Update, dialog, loaded);
+            }
+        }
+        content.Loaded += Once;
+    }
+
     /// <summary>Shows a section's page (made the first time) and selects its sidebar item.</summary>
     void Open(Section section)
     {
@@ -134,14 +169,14 @@ public sealed partial class MainWindow : Window
 
     Page Create(Section section) => section switch
     {
-        Section.Overview => new OverviewPage(_shell, App.Current.Wireless, Open, _codes.Ask),
+        Section.Overview => new OverviewPage(_shell, App.Current.Wireless, App.Current.Update, Open, _codes.Ask),
         Section.SpeedTest => new SpeedPage(App.Current.Speed, App.Current.Settings),
         Section.DnsLeak => new LeakPage(App.Current.Leak),
         Section.History => new HistoryPage(App.Current.History, this),
         Section.Diagnostics => new DiagnosticsPage(App.Current.Diagnostics),
         Section.Settings => new SettingsPage(App.Current.Settings, App.Current.Wireless, _shell, App.Current.Autostart, this, Open),
         Section.Map => new MapPage(App.Current.Map, this),
-        _ => new AboutPage(App.Current.About),
+        _ => new AboutPage(App.Current.About, App.Current.Update),
     };
 
     void OnSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

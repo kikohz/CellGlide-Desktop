@@ -40,6 +40,15 @@
                         <Button x:Name="CopyVersionButton" FontSize="12" Padding="8,2,8,3" VerticalAlignment="Center"
                                 AutomationProperties.LiveSetting="Polite" Click="OnCopyVersionClick" />
                     </StackPanel>
+                    <!-- The update check, once the DLL has said anything: its line (while a new version is available, a link
+                         that opens the dialog) and Check for Updates, off while a check runs. -->
+                    <StackPanel x:Name="UpdateRow" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock x:Name="UpdateText" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" />
+                        <HyperlinkButton x:Name="UpdateLink" FontSize="13" Padding="0" VerticalAlignment="Center" Visibility="Collapsed"
+                                         Click="OnUpdateLinkClick" />
+                        <Button x:Name="CheckUpdatesButton" FontSize="12" Padding="8,2,8,3" VerticalAlignment="Center" Click="OnCheckUpdatesClick" />
+                    </StackPanel>
                 </StackPanel>
 
                 <!-- The Telegram channel, and the billing note. -->

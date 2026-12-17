@@ -14,18 +14,30 @@ namespace CellGlide.App.Pages;
 /// why (or that the service is being reached). The button is the state's, off while its command
 /// runs (through Show.SetEnabled). Under it, the wireless connection (<see cref="Controls.WirelessCard"/>):
 /// "Connect Wirelessly", the steps card, "Check the Code" (the dialog is the main window's) and Cancel.
+/// Above them, while the DLL has a banner, the new-version InfoBar: View opens the update dialog, closing it skips the version.
 /// </summary>
 public sealed partial class OverviewPage : Page
 {
     readonly Action<Section> _navigate;
+    readonly UpdateViewModel _update;
 
     /// <param name="navigate">Opens another page of the main window.</param>
     /// <param name="showCode">Opens the code dialog ("Check the Code").</param>
-    public OverviewPage(ShellViewModel shell, WirelessViewModel wireless, Action<Section> navigate, Action showCode)
+    public OverviewPage(ShellViewModel shell, WirelessViewModel wireless, UpdateViewModel update, Action<Section> navigate, Action showCode)
     {
         Shell = shell;
         _navigate = navigate;
+        _update = update;
         InitializeComponent();
+        // The new-version InfoBar follows the DLL's banner.
+        update.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(UpdateViewModel.View))
+            {
+                RenderUpdate();
+            }
+        };
+        RenderUpdate();
         WirelessPart.ShowCode = showCode;
         WirelessPart.Wireless = wireless;
         // The dots' brushes follow a switch to or from high contrast while the page is shown, and
@@ -78,6 +90,35 @@ public sealed partial class OverviewPage : Page
     void OnChangeClick(object sender, RoutedEventArgs e) => _navigate(Section.Settings);
 
     void OnAppleDevicesClick(object sender, RoutedEventArgs e) => _ = App.Current.AppleDevices.OpenAsync();
+
+    /// <summary>The InfoBar while the DLL has a banner (none when checking is off, the version skipped or current).</summary>
+    void RenderUpdate()
+    {
+        var view = _update.View;
+        UpdateBar.Message = view?.Banner ?? "";
+        UpdateViewButton.Content = view?.ViewLabel ?? "";
+        UpdateBar.IsOpen = view?.Banner is not null;
+        UpdateBar.Visibility = Show.Visible(view?.Banner);
+    }
+
+    /// <summary>"View": the update dialog (only the user opens it).</summary>
+    void OnUpdateViewClick(object sender, RoutedEventArgs e)
+    {
+        if (_update.View?.Dialog is { } dialog && XamlRoot is { } root)
+        {
+            _ = UpdateDialog.ShowAsync(_update, dialog, root);
+        }
+    }
+
+    /// <summary>The user closed the InfoBar: skip this version (the DLL's next update then has no banner).</summary>
+    async void OnUpdateBarClosed(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        if (args.Reason == InfoBarCloseReason.CloseButton)
+        {
+            UpdateBar.Visibility = Visibility.Collapsed;
+            await _update.SkipCommand.ExecuteAsync(null);
+        }
+    }
 
     // ---- For x:Bind (the rest is in Show): which of the DLL's texts and tones to show, never new ones. ----
 

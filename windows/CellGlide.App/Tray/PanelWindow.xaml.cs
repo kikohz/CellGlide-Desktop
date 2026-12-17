@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -32,6 +33,8 @@ public sealed partial class PanelWindow : Window
     readonly Guid _trayId;
     readonly Action<Section?> _openWindow;
     readonly Action _showCode;
+    readonly UpdateViewModel _update;
+    readonly Action _showUpdate;
     readonly Func<Task> _quit;
     readonly ReopenGuard _reopenGuard = new();
     bool _isOpen;
@@ -40,15 +43,29 @@ public sealed partial class PanelWindow : Window
     /// <param name="trayId">The tray icon's GUID, to ask the shell where it is.</param>
     /// <param name="openWindow">Opens the main window (at a section, or where it was).</param>
     /// <param name="showCode">Opens the main window with the code dialog.</param>
+    /// <param name="showUpdate">Opens the main window with the update dialog.</param>
     /// <param name="quit">Quits the app.</param>
-    public PanelWindow(ShellViewModel shell, WirelessViewModel wireless, Guid trayId, Action<Section?> openWindow, Action showCode, Func<Task> quit)
+    public PanelWindow(
+        ShellViewModel shell, WirelessViewModel wireless, UpdateViewModel update, Guid trayId,
+        Action<Section?> openWindow, Action showCode, Action showUpdate, Func<Task> quit)
     {
         Shell = shell;
         _trayId = trayId;
         _openWindow = openWindow;
         _showCode = showCode;
+        _update = update;
+        _showUpdate = showUpdate;
         _quit = quit;
         InitializeComponent();
+        // The new-version row follows the DLL's tray line.
+        update.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(UpdateViewModel.View))
+            {
+                RenderUpdate();
+            }
+        };
+        RenderUpdate();
         // The code is confirmed in the main window's dialog, never in this panel that hides on the first click away.
         WirelessPart.ShowCode = () =>
         {
@@ -216,6 +233,22 @@ public sealed partial class PanelWindow : Window
     {
         Dismiss();
         _ = App.Current.AppleDevices.OpenAsync();
+    }
+
+    /// <summary>The row while the DLL has a tray line (none when checking is off, the version skipped or current).</summary>
+    void RenderUpdate()
+    {
+        var line = _update.View?.Tray;
+        UpdateButton.Content = line ?? "";
+        AutomationProperties.SetName(UpdateButton, line ?? "");
+        UpdateButton.Visibility = Show.Visible(line);
+    }
+
+    /// <summary>The update dialog lives in the main window, never in this panel that hides on the first click away.</summary>
+    void OnUpdateClick(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        _showUpdate();
     }
 
     void OnOpenClick(object sender, RoutedEventArgs e)
