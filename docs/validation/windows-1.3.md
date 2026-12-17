@@ -32,5 +32,19 @@
 
 - [x] 版本号改为 1.3.0（`Cargo.toml`）。
 - [x] 发布说明 `docs/release/windows-1.3.0-notes.md`。
-- [x] 网站隐私政策补上 Windows 和 Linux 客户端（CellProxy `c2e38c2`，本地提交，未推送）。
-- [ ] `changelog.json` 加 Windows 1.3.0；`release-windows.json` 取自 CI 数据。
+- [x] 网站隐私政策补上 Windows 和 Linux 客户端（CellProxy `1541f2f`，变基到 `c7614fe` 之上）。
+- [x] `changelog.json` 加 Windows 1.3.0（`665f04c`）；`release-windows.json` 取自 CI 数据（`59c9adb`）。
+
+## 发布（2026-12-17）
+
+- **合并**：`main` 从 `0be1fbf` 快进到 `82d4a66`。
+- **发布构建**：workflow_dispatch，运行 50153848508（https://github.com/kikohz/CellGlide-Desktop/actions/runs/50153848508），**提交 C** `82d4a66a4f5f635b6ce1b6003a60fd980e78b73b`，7 个任务全部通过。标签 `windows-1.3.0` 指向提交 C。
+- **两个 zip 的 SHA-256**：
+  - x64 `04b004d20265e14e9257ed676aee3c7dce52e15fb63d79979f67681832654d58`（41473094 字节）
+  - arm64 `b30a0d5c75db8778e889c1f068eb016e4cda79acaaa838cc572bd95c4984848c`（40035445 字节，测试版）
+  - `SHA256SUMS` `8fdc758d7d1296fcde7adbdb99056fa5b200b1b9baca2041ea4bfb9fb185abbb`
+  - `install.ps1` `9141e6791f0772d49591bb24a1de30147806056e0e19e5af53a112157e2e418f`，`uninstall.ps1` `2052f07ae58961d182614085013521a1db1efb0587a1f237f574591689752648`（与 1.2.0 相同）
+- **冒烟**：CI 的 x64 zip 用 `install.ps1 -ZipPath ... -Unattended` 装在本机，`cellglide --version` 为 1.3.0，服务在运行。
+- **上传**：`publish-windows.ps1 -Dist dist\windows\1.3.0-ci -Commit <C> -Upload`（便携 Node v22.23.4），先空跑，再上传六个对象，HEAD 全部 200、大小一致；下载回来的两个 zip、`SHA256SUMS`、`latest.json`、两个脚本与本地逐字节相同；`published.sha256` 增加三行（`084880f`）。线上 `windows/latest.json` 为 1.3.0。
+- **官网**：CellProxy `59c9adb`（隐私政策 `1541f2f`、更新日志 `665f04c`、`release-windows.json`），快进推送到 `main`（基于 `c7614fe`）。本机构建方式同 1.2.0（LF 工作区、ffprobe 包装脚本，`downloads/` 用 `fetch-downloads.py` 取回并校验）；`check.py` 全部 PASS，`--windows-release` PASS，`npm test` 10 项通过。部署前与线上比对，只有预期的差异（版本号、更新日志、首页 NEW 标记、隐私政策）；部署 `cellglide-site` 版本 `b9d15c1e-ee17-42e4-bf12-f6532a85df58`，缓存刷新后再比对，30 个文件全部一致。部署后 `--windows-release` 仍 PASS。
+- 没有做：线上一行命令安装的冒烟、ARM64 真机。
