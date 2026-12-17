@@ -17,5 +17,6 @@ mod subscription;
 #[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub mod testing;
+mod update;
 pub mod views;
 mod wireless;

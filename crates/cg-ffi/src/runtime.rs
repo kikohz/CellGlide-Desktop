@@ -47,6 +47,19 @@ pub struct Config {
     pub retry: Duration,
     /// How often views are recomputed and the uplink looked up again; production 5 s.
     pub tick: Duration,
+    /// Where the update reminder reads `/windows/latest.json`; production `pkg.cellglide.com` over
+    /// TLS, or a loopback server named by `CELLGLIDE_UPDATE_BASE` (see `update::update_target`).
+    pub update_target: Target,
+    /// The record of the last check (`update.json`); tests use a temporary directory.
+    pub update_record: PathBuf,
+    /// Time after `UpdateWatch` before the first check; production 60 s.
+    pub update_delay: Duration,
+    /// Time between successful automatic checks; production 24 h.
+    pub update_interval: Duration,
+    /// Time before trying again after a failed automatic check; production 1 h.
+    pub update_retry: Duration,
+    /// The version a release is compared with; production this build's.
+    pub installed_version: String,
     /// Tests send every measurement through `Route::Unbound`; production is `None`.
     #[doc(hidden)]
     pub route_override: Option<Route>,
@@ -68,6 +81,14 @@ impl Config {
             resolve: cg_tools::dns_leak::system_resolve,
             retry: Duration::from_secs(2),
             tick: Duration::from_secs(5),
+            update_target: crate::update::update_target(
+                std::env::var("CELLGLIDE_UPDATE_BASE").ok().as_deref(),
+            ),
+            update_record: cg_tools::update::record_path(),
+            update_delay: cg_tools::update::FIRST_DELAY,
+            update_interval: cg_tools::update::INTERVAL,
+            update_retry: cg_tools::update::RETRY,
+            installed_version: env!("CARGO_PKG_VERSION").into(),
             route_override: None,
         }
     }
@@ -198,6 +219,8 @@ pub(crate) struct Context {
     pub(crate) leak: Arc<crate::leak::Leak>,
     /// The destination map's run, while its page is open.
     pub(crate) map: Arc<crate::map::Map>,
+    /// The update reminder: what is known, and its automatic checks once watched.
+    pub(crate) update: Arc<crate::update::UpdateState>,
     /// Held while the preferences are saved and announced: two `SetPrefs` at once are written
     /// one after the other, and their `Event::Prefs` go out in the order they were written,
     /// each before its reply.
@@ -278,6 +301,7 @@ impl Runtime {
             .build()
             .expect("the tokio runtime starts");
         let cancel = CancellationToken::new();
+        let update = Arc::new(crate::update::UpdateState::load(&config.update_record));
         Runtime {
             tokio: Some(tokio),
             cancel: cancel.clone(),
@@ -288,6 +312,7 @@ impl Runtime {
                 speed: Arc::default(),
                 leak: Arc::default(),
                 map: Arc::default(),
+                update,
                 prefs: Arc::default(),
                 cancel,
             },
@@ -459,6 +484,8 @@ async fn dispatch(id: u64, command: Command, context: Context) {
                     events.emit(Event::Prefs { prefs });
                     // "Also test Wi‑Fi or Ethernet" changes what the speed page says.
                     context.shared.pages_changed();
+                    // The banner and the tray line follow "Check for updates automatically".
+                    crate::update::changed(&context);
                 }
                 result
             })
@@ -475,6 +502,7 @@ async fn handle(command: Command, context: &Context) -> ReplyResult {
             cg_i18n::set(lang_from(&lang));
             // The page and the tray change language now, not at the next tick.
             context.shared.language_changed();
+            crate::update::changed(context);
             ReplyResult::done()
         }
         Command::GetPrefs => ReplyResult::Ok {
@@ -517,6 +545,9 @@ async fn handle(command: Command, context: &Context) -> ReplyResult {
         | Command::WirelessRepair { .. }
         | Command::WirelessRegenerate
         | Command::WirelessInfo) => crate::wireless::run(command, context).await,
+        Command::UpdateWatch => crate::update::watch(context),
+        Command::UpdateCheck => crate::update::check_now(context).await,
+        Command::UpdateSkip { version } => crate::update::skip(context, version).await,
     }
 }
 

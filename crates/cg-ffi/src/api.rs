@@ -3,7 +3,7 @@
 //! `null`, and nothing is a tuple or a fixed-size array.
 
 use crate::views::{
-    CheckRowView, ChromeView, HistoryView, LeakView, MapView, OverviewView, SpeedView,
+    CheckRowView, ChromeView, HistoryView, LeakView, MapView, OverviewView, SpeedView, UpdateView,
     WirelessInfoView,
 };
 use cg_i18n::tr;
@@ -101,6 +101,18 @@ pub enum Command {
     /// ([`ReplyValue::Wireless`]). The only way the password reaches the app: asked for when the
     /// steps card is shown.
     WirelessInfo,
+    /// Sends [`Event::Update`] with what is known now, then checks `pkg.cellglide.com` for a
+    /// newer version about a minute later and every day after, while "Check for updates
+    /// automatically" is on. Sent again, it only sends the event again.
+    UpdateWatch,
+    /// "Check for Updates": checks now, whatever the switch says. Sends [`Event::Update`]
+    /// (checking, then the result) and replies [`ReplyValue::Update`] with the result.
+    UpdateCheck,
+    /// "Skip this version": the banner and the tray line stop showing `version` (remembered in
+    /// `update.json`), then [`Event::Update`].
+    UpdateSkip {
+        version: String,
+    },
 }
 
 /// Limits for a small speed test.
@@ -148,6 +160,11 @@ pub enum Event {
     /// The preferences changed.
     Prefs {
         prefs: Prefs,
+    },
+    /// The update reminder changed: a check finished, a version was skipped, the switch or the
+    /// language changed. Boxed only to keep `Event` small; the JSON is the view itself.
+    Update {
+        view: Box<UpdateView>,
     },
     /// Something inside the DLL panicked; the DLL carries on.
     Fault {
@@ -208,6 +225,10 @@ pub enum ReplyValue {
     /// The reply to `Request::Destinations`, as the service gave it. Memory only.
     Destinations {
         snapshot: cg_ipc::DestinationsSnapshot,
+    },
+    /// The reply to [`Command::UpdateCheck`]: what the check found. Boxed as in `Event::Update`.
+    Update {
+        view: Box<UpdateView>,
     },
 }
 

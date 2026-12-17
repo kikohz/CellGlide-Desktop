@@ -8,7 +8,7 @@ use super::{Command, Event, ReplyResult, ReplyValue, SpeedCaps};
 use crate::testing::{SERIAL, connected_snapshot, disconnected_snapshot, middle_day};
 use crate::views::{
     self, ChromeView, LeakOutcome, Located, MapState, MenuKind, SpeedDialog, SpeedLeg, SpeedPage,
-    SpeedView,
+    SpeedView, UpdatePhase, UpdateView,
 };
 use cg_i18n::tr;
 use cg_ipc::describe::ui::{DownReason, ServiceDown};
@@ -27,6 +27,7 @@ use cg_tools::ToolError;
 use cg_tools::dns_leak::{Report, judge};
 use cg_tools::prefs::Prefs;
 use cg_tools::speed::{Note, Progress, Record, Route, SpeedError, SpeedResult, Stage};
+use cg_tools::update::Latest;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -242,6 +243,14 @@ pub fn command_samples() -> Vec<(&'static str, Command)> {
         ),
         ("wireless_regenerate", Command::WirelessRegenerate),
         ("wireless_info", Command::WirelessInfo),
+        ("update_watch", Command::UpdateWatch),
+        ("update_check", Command::UpdateCheck),
+        (
+            "update_skip",
+            Command::UpdateSkip {
+                version: "1.3.0".into(),
+            },
+        ),
     ];
     for (_, command) in &samples {
         match command {
@@ -287,7 +296,10 @@ pub fn command_samples() -> Vec<(&'static str, Command)> {
             | Command::WirelessForget { .. }
             | Command::WirelessRepair { .. }
             | Command::WirelessRegenerate
-            | Command::WirelessInfo => {}
+            | Command::WirelessInfo
+            | Command::UpdateWatch
+            | Command::UpdateCheck
+            | Command::UpdateSkip { .. } => {}
         }
     }
     samples
@@ -438,6 +450,15 @@ pub fn event_samples() -> Vec<(&'static str, Event)> {
                 14,
                 ReplyValue::Destinations {
                     snapshot: DestinationsSnapshot::default(),
+                },
+            ),
+        ),
+        (
+            "reply_update",
+            reply(
+                15,
+                ReplyValue::Update {
+                    view: Box::new(update_view(UpdatePhase::Available, true, None)),
                 },
             ),
         ),
@@ -614,6 +635,17 @@ pub fn event_samples() -> Vec<(&'static str, Event)> {
         ),
         ("prefs", Event::Prefs { prefs: prefs() }),
         (
+            "update_available",
+            update_event(UpdatePhase::Available, false, None),
+        ),
+        (
+            "update_skipped",
+            update_event(UpdatePhase::Available, false, Some("1.3.0")),
+        ),
+        ("update_current", update_event(UpdatePhase::Current, false, None)),
+        ("update_checking", update_event(UpdatePhase::Checking, false, None)),
+        ("update_failed", update_event(UpdatePhase::Failed, false, None)),
+        (
             "fault",
             Event::Fault {
                 message: "speed test: index out of bounds: the len is 2 but the index is 2".into(),
@@ -635,7 +667,8 @@ pub fn event_samples() -> Vec<(&'static str, Event)> {
                             | ReplyValue::Prefs { .. }
                             | ReplyValue::About { .. }
                             | ReplyValue::Wireless { .. }
-                            | ReplyValue::Destinations { .. },
+                            | ReplyValue::Destinations { .. }
+                            | ReplyValue::Update { .. },
                     }
                     | ReplyResult::Err { .. },
                 ..
@@ -647,6 +680,7 @@ pub fn event_samples() -> Vec<(&'static str, Event)> {
             | Event::LeakProgress { .. }
             | Event::MapProgress { .. }
             | Event::Prefs { .. }
+            | Event::Update { .. }
             | Event::Fault { .. } => {}
         }
     }
@@ -659,6 +693,21 @@ const DIAGNOSTICS_JSON: &str = r#"{"format":1,"platform":"windows","log":[]}"#;
 /// The samples' clock: noon of the last day `middle_day` has on record.
 fn now() -> Timestamp {
     "2026-10-30T12:00:00Z".parse().expect("a timestamp")
+}
+
+/// The update reminder with 1.3.0 released (a test build, with `test_build`) and 1.2.0 installed.
+fn update_view(phase: UpdatePhase, test_build: bool, skipped: Option<&str>) -> UpdateView {
+    let latest = Latest {
+        version: "1.3.0".into(),
+        test_build,
+    };
+    views::update(phase, Some(&latest), "1.2.0", skipped, true)
+}
+
+fn update_event(phase: UpdatePhase, test_build: bool, skipped: Option<&str>) -> Event {
+    Event::Update {
+        view: Box::new(update_view(phase, test_build, skipped)),
+    }
 }
 
 fn prefs() -> Prefs {

@@ -1,0 +1,13 @@
+{
+  "type": "update",
+  "view": {
+    "phase": "current",
+    "version": null,
+    "banner": null,
+    "tray": null,
+    "about": "You’re up to date",
+    "check_label": "Check for Updates",
+    "view_label": "View",
+    "dialog": null
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "type": "update",
+  "view": {
+    "phase": "available",
+    "version": "1.3.0",
+    "banner": "CellGlide 1.3.0 is available",
+    "tray": "New version 1.3.0",
+    "about": "New version 1.3.0",
+    "check_label": "Check for Updates",
+    "view_label": "View",
+    "dialog": {
+      "title": "New version: CellGlide 1.3.0",
+      "body": "You have 1.2.0. Run the install command again in PowerShell to update; your settings and pairings are kept.",
+      "note": "Installing briefly disconnects CellGlide.",
+      "command": "irm https://pkg.cellglide.com/install.ps1 | iex",
+      "copy": "Copy",
+      "changelog_label": "What’s New",
+      "changelog_url": "https://cellglide.com/changelog/#windows",
+      "download_label": "Download Page",
+      "download_url": "https://cellglide.com/download/#windows",
+      "close": "Close",
+      "skip": "Skip This Version"
+    }
+  }
+}

@@ -55,9 +55,10 @@ pub struct UpdateDialogView {
 
 const INSTALL_COMMAND: &str = "irm https://pkg.cellglide.com/install.ps1 | iex";
 
-/// The view, in the current language. A release that isn't newer than `installed` counts as
-/// current whatever the phase says. A skipped version leaves the banner and the tray but stays
-/// on the About page; with `auto` off the banner and the tray never show.
+/// The view, in the current language. An `Available` release that isn't newer than `installed`
+/// counts as current. While a check is out or after one failed, a release already known still
+/// shows; only the About line says checking or failed. A skipped version leaves the banner and
+/// the tray but stays on the About page; with `auto` off the banner and the tray never show.
 pub fn update(
     phase: UpdatePhase,
     latest: Option<&Latest>,
@@ -65,8 +66,11 @@ pub fn update(
     skipped: Option<&str>,
     auto: bool,
 ) -> UpdateView {
+    // A check by hand that is still out or failed keeps a release already known (Review Focus 3).
     let newer = match (phase, latest) {
-        (UpdatePhase::Available, Some(latest)) if is_newer(&latest.version, installed) => {
+        (UpdatePhase::Available | UpdatePhase::Checking | UpdatePhase::Failed, Some(latest))
+            if is_newer(&latest.version, installed) =>
+        {
             Some(latest)
         }
         _ => None,
@@ -249,6 +253,30 @@ mod tests {
         assert_eq!(view.dialog, None);
         assert_eq!(view.banner, None);
         assert_eq!(view.about, "You’re up to date");
+    }
+
+    /// Review Focus 3: a check by hand that fails (or is still out) doesn't take away a release
+    /// already known; only the About line says so.
+    #[test]
+    fn failed_and_checking_keep_a_known_release() {
+        let _guard = lang(Lang::En);
+        for (phase, about) in [
+            (UpdatePhase::Failed, "Couldn’t check for updates"),
+            (UpdatePhase::Checking, "Checking for updates…"),
+        ] {
+            let view = update(phase, Some(&latest("1.3.0", false)), "1.2.0", None, true);
+            assert_eq!(view.phase, phase);
+            assert_eq!(view.version.as_deref(), Some("1.3.0"));
+            assert_eq!(view.banner.as_deref(), Some("CellGlide 1.3.0 is available"));
+            assert_eq!(view.tray.as_deref(), Some("New version 1.3.0"));
+            assert_eq!(view.about, about);
+            assert!(view.dialog.is_some());
+            // A known release that isn't newer shows nothing, as when current.
+            let view = update(phase, Some(&latest("1.2.0", false)), "1.2.0", None, true);
+            assert_eq!(view.phase, phase);
+            assert_eq!((view.version, view.banner, view.dialog), (None, None, None));
+            assert_eq!(view.about, about);
+        }
     }
 
     #[test]

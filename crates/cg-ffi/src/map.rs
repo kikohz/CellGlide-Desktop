@@ -391,7 +391,9 @@ async fn mark_checked(dir: &Path, now: SystemTime) {
 
 /// Runs `work` on the blocking pool, off the async workers. A panic there carries on here (and
 /// so becomes a `Fault`); `None` means the runtime is shutting down.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     match tokio::task::spawn_blocking(work).await {
         Ok(value) => Some(value),
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
