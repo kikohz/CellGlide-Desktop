@@ -106,4 +106,4 @@ public enum DiagRange
 public sealed record Contact(string? Email, string? Note);
 
 /// <summary>cg_tools::prefs::Prefs: the app's own preferences.</summary>
-public sealed record Prefs(bool SpeedConfirmed, bool IncludeWifi, bool OpenOnPlug);
+public sealed record Prefs(bool SpeedConfirmed, bool IncludeWifi, bool OpenOnPlug, bool CheckUpdates);

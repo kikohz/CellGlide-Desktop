@@ -29,6 +29,9 @@ namespace CellGlide.Core.Models;
 [JsonDerivedType(typeof(WirelessRepairCommand), "wireless_repair")]
 [JsonDerivedType(typeof(WirelessRegenerateCommand), "wireless_regenerate")]
 [JsonDerivedType(typeof(WirelessInfoCommand), "wireless_info")]
+[JsonDerivedType(typeof(UpdateWatchCommand), "update_watch")]
+[JsonDerivedType(typeof(UpdateCheckCommand), "update_check")]
+[JsonDerivedType(typeof(UpdateSkipCommand), "update_skip")]
 public abstract record Command;
 
 /// <summary>Keep sending state (and ServiceGone while the service is away).</summary>
@@ -95,6 +98,15 @@ public sealed record WirelessRegenerateCommand : Command;
 
 /// <summary>The network name, password and steps for the steps card, and the paired iPhones (<see cref="WirelessValue"/>).</summary>
 public sealed record WirelessInfoCommand : Command;
+
+/// <summary>Start watching for new versions: an <see cref="UpdateEvent"/> now and whenever it changes.</summary>
+public sealed record UpdateWatchCommand : Command;
+
+/// <summary>A manual check; the reply is an <see cref="UpdateValue"/>.</summary>
+public sealed record UpdateCheckCommand : Command;
+
+/// <summary>"Skip This Version": stop reminding about <c>Version</c>.</summary>
+public sealed record UpdateSkipCommand(string Version) : Command;
 
 /// <summary>Limits for a small speed test.</summary>
 public sealed record SpeedCaps(ulong DownloadBytes, ulong UploadBytes, uint Seconds);

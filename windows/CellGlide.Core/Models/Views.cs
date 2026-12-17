@@ -412,3 +412,43 @@ public sealed record GlobePlace(
     double UploadRate,
     double DownloadRate,
     bool Active);
+
+// ---- views/update.rs ----
+
+[JsonConverter(typeof(SnakeCaseEnumConverter<UpdatePhase>))]
+public enum UpdatePhase
+{
+    Unknown,
+    Checking,
+    Current,
+    Available,
+    Failed,
+}
+
+/// <summary>
+/// The update check. <c>Version</c>, <c>Banner</c>, <c>Tray</c> and <c>Dialog</c> are set while a newer release is known
+/// (also in <c>Checking</c> and <c>Failed</c>, which keep it); <c>About</c> is the About page's line (empty in <c>Unknown</c>).
+/// </summary>
+public sealed record UpdateView(
+    UpdatePhase Phase,
+    string? Version,
+    string? Banner,
+    string? Tray,
+    string About,
+    string CheckLabel,
+    string ViewLabel,
+    UpdateDialogView? Dialog);
+
+/// <summary>The "New version" dialog: the install command to copy, the two links and the buttons.</summary>
+public sealed record UpdateDialogView(
+    string Title,
+    string Body,
+    string Note,
+    string Command,
+    string Copy,
+    string ChangelogLabel,
+    string ChangelogUrl,
+    string DownloadLabel,
+    string DownloadUrl,
+    string Close,
+    string Skip);

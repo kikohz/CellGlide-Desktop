@@ -13,6 +13,7 @@ namespace CellGlide.Core.Models;
 [JsonDerivedType(typeof(LeakProgressEvent), "leak_progress")]
 [JsonDerivedType(typeof(MapProgressEvent), "map_progress")]
 [JsonDerivedType(typeof(PrefsEvent), "prefs")]
+[JsonDerivedType(typeof(UpdateEvent), "update")]
 [JsonDerivedType(typeof(FaultEvent), "fault")]
 public abstract record CoreEvent;
 
@@ -35,6 +36,9 @@ public sealed record MapProgressEvent(MapView View) : CoreEvent;
 
 /// <summary>The preferences changed.</summary>
 public sealed record PrefsEvent(Prefs Prefs) : CoreEvent;
+
+/// <summary>What the update check knows now.</summary>
+public sealed record UpdateEvent(UpdateView View) : CoreEvent;
 
 /// <summary>Something inside the DLL (or reading its event) failed; it carries on.</summary>
 public sealed record FaultEvent(string Message) : CoreEvent;
@@ -59,6 +63,7 @@ public sealed record ReplyErr(string Message) : ReplyResult;
 [JsonDerivedType(typeof(PrefsValue), "prefs")]
 [JsonDerivedType(typeof(AboutValue), "about")]
 [JsonDerivedType(typeof(WirelessValue), "wireless")]
+[JsonDerivedType(typeof(UpdateValue), "update")]
 [JsonDerivedType(typeof(DestinationsValue), "destinations")]
 public abstract record ReplyValue;
 
@@ -82,6 +87,9 @@ public sealed record AboutValue(string Version, string TelegramUrl, string Teleg
 
 /// <summary>The reply to <see cref="WirelessInfoCommand"/>: the only place the access point's password reaches the app.</summary>
 public sealed record WirelessValue(WirelessInfoView View) : ReplyValue;
+
+/// <summary>The reply to <see cref="UpdateCheckCommand"/>.</summary>
+public sealed record UpdateValue(UpdateView View) : ReplyValue;
 
 /// <summary>The reply to <see cref="DestinationsRequest"/>, as the service gave it.</summary>
 public sealed record DestinationsValue(DestinationsSnapshot Snapshot) : ReplyValue;

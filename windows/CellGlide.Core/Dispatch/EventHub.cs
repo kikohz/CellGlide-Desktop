@@ -38,6 +38,7 @@ public sealed class EventHub : IDisposable
     public event Action<LeakView>? LeakProgress;
     public event Action<MapView>? MapProgress;
     public event Action<Prefs>? PrefsChanged;
+    public event Action<UpdateView>? Update;
     public event Action<string>? Fault;
 
     /// <summary>The core's text for <paramref name="key"/>, in the current language.</summary>
@@ -175,6 +176,9 @@ public sealed class EventHub : IDisposable
                 break;
             case MapProgressEvent e:
                 MapProgress?.Invoke(e.View);
+                break;
+            case UpdateEvent e:
+                Update?.Invoke(e.View);
                 break;
             case PrefsEvent e:
                 PrefsChanged?.Invoke(e.Prefs);

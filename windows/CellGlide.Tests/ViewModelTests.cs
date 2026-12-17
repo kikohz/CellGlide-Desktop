@@ -168,11 +168,11 @@ public class ViewModelTests
         var (core, hub) = Fake(autoReply: new ReplyOk(new DoneValue()));
         var settings = new SettingsViewModel(hub);
         var speed = new SpeedViewModel(hub, settings);
-        core.Raise(new PrefsEvent(new Prefs(false, false, false)));
+        core.Raise(new PrefsEvent(new Prefs(false, false, false, true)));
         await speed.StartCommand.ExecuteAsync(true);
         Assert.Equal(new SpeedStartCommand(false, true, null), Assert.Single(core.Sent));
 
-        core.Raise(new PrefsEvent(new Prefs(false, true, false)));
+        core.Raise(new PrefsEvent(new Prefs(false, true, false, true)));
         await speed.StartCommand.ExecuteAsync(false);
         Assert.Equal(new SpeedStartCommand(true, false, null), core.Sent[1]);
     }
@@ -180,11 +180,74 @@ public class ViewModelTests
     [Fact]
     public async Task Speed_start_reads_the_prefs_when_none_came()
     {
-        var (core, hub) = Fake(autoReply: new ReplyOk(new PrefsValue(new Prefs(false, true, false))));
+        var (core, hub) = Fake(autoReply: new ReplyOk(new PrefsValue(new Prefs(false, true, false, true))));
         var speed = new SpeedViewModel(hub, new SettingsViewModel(hub));
         await speed.StartCommand.ExecuteAsync(false);
         Assert.IsType<GetPrefsCommand>(core.Sent[0]);
         Assert.Equal(new SpeedStartCommand(true, false, null), core.Sent[1]);
+    }
+
+    static UpdateView UpdateSample(string name) => Assert.IsType<UpdateEvent>(Samples.Event(name)).View;
+
+    [Fact]
+    public void UpdateEventSetsView()
+    {
+        var (core, hub) = Fake();
+        var update = new UpdateViewModel(hub);
+        Assert.Null(update.View);
+        core.Raise(new UpdateEvent(UpdateSample("update_available.json")));
+        Assert.Equal(UpdatePhase.Available, update.View!.Phase);
+        Assert.Equal("1.3.0", update.View.Version);
+        core.Raise(new UpdateEvent(UpdateSample("update_current.json")));
+        Assert.Equal(UpdatePhase.Current, update.View!.Phase);
+        Assert.Null(update.View.Dialog);
+    }
+
+    [Fact]
+    public async Task ManualCheckWithNewVersionRequestsDialog()
+    {
+        var reply = Assert.IsType<ReplyEvent>(Samples.Event("reply_update.json")).Result;
+        var (core, hub) = Fake(autoReply: reply);
+        var update = new UpdateViewModel(hub);
+        var dialogs = new List<UpdateDialogView>();
+        update.DialogRequested += dialogs.Add;
+        await update.CheckCommand.ExecuteAsync(null);
+        Assert.IsType<UpdateCheckCommand>(Assert.Single(core.Sent));
+        Assert.Equal("1.3.0", update.View!.Version);
+        Assert.Equal("Skip This Version", Assert.Single(dialogs).Skip);
+    }
+
+    [Fact]
+    public async Task ManualCheckCurrentDoesNotRequestDialog()
+    {
+        var (_, hub) = Fake(autoReply: new ReplyOk(new UpdateValue(UpdateSample("update_current.json"))));
+        var update = new UpdateViewModel(hub);
+        var dialogs = 0;
+        update.DialogRequested += _ => dialogs++;
+        await update.CheckCommand.ExecuteAsync(null);
+        Assert.Equal(UpdatePhase.Current, update.View!.Phase);
+        Assert.Equal(0, dialogs);
+    }
+
+    [Fact]
+    public async Task SkipSendsTheShownVersion()
+    {
+        var (core, hub) = Fake(autoReply: new ReplyOk(new DoneValue()));
+        var update = new UpdateViewModel(hub);
+        await update.SkipCommand.ExecuteAsync(null);
+        Assert.Empty(core.Sent);
+        core.Raise(new UpdateEvent(UpdateSample("update_available.json")));
+        await update.SkipCommand.ExecuteAsync(null);
+        Assert.Equal(new UpdateSkipCommand("1.3.0"), Assert.Single(core.Sent));
+        await update.WatchCommand.ExecuteAsync(null);
+        Assert.IsType<UpdateWatchCommand>(core.Sent[1]);
+    }
+
+    [Fact]
+    public void PrefsKeepCheckUpdatesWhenToggled()
+    {
+        Assert.False((new Prefs(false, false, false, false) with { OpenOnPlug = true }).CheckUpdates);
+        Assert.True((new Prefs(false, false, false, true) with { OpenOnPlug = true }).CheckUpdates);
     }
 
     [Fact]
@@ -222,10 +285,10 @@ public class ViewModelTests
     {
         var (core, hub) = Fake(autoReply: new ReplyOk(new DoneValue()));
         var speed = new SpeedViewModel(hub, new SettingsViewModel(hub));
-        core.Raise(new PrefsEvent(new Prefs(false, true, false)));
+        core.Raise(new PrefsEvent(new Prefs(false, true, false, true)));
         await speed.AnswerDataWarningAsync(DataWarningAnswer.Continue, dontAskAgain: true);
         Assert.Equal(
-            [new SetPrefsCommand(new Prefs(true, true, false)), new SpeedStartCommand(true, true, null)],
+            [new SetPrefsCommand(new Prefs(true, true, false, true)), new SpeedStartCommand(true, true, null)],
             core.Sent);
     }
 
@@ -234,7 +297,7 @@ public class ViewModelTests
     {
         var (core, hub) = Fake(autoReply: new ReplyOk(new DoneValue()));
         var speed = new SpeedViewModel(hub, new SettingsViewModel(hub));
-        core.Raise(new PrefsEvent(new Prefs(false, false, false)));
+        core.Raise(new PrefsEvent(new Prefs(false, false, false, true)));
         await speed.AnswerDataWarningAsync(DataWarningAnswer.Continue, dontAskAgain: false);
         Assert.Equal(new SpeedStartCommand(false, true, null), Assert.Single(core.Sent));
     }
@@ -244,7 +307,7 @@ public class ViewModelTests
     {
         var (core, hub) = Fake(autoReply: new ReplyOk(new DoneValue()));
         var speed = new SpeedViewModel(hub, new SettingsViewModel(hub));
-        core.Raise(new PrefsEvent(new Prefs(false, true, false)));
+        core.Raise(new PrefsEvent(new Prefs(false, true, false, true)));
         // The box ticked, then Cancel or Esc: not a reason to stop asking.
         await speed.AnswerDataWarningAsync(DataWarningAnswer.Dismiss, dontAskAgain: true);
         Assert.IsType<SpeedCancelCommand>(Assert.Single(core.Sent));
@@ -255,7 +318,7 @@ public class ViewModelTests
     {
         var (core, hub) = Fake(autoReply: new ReplyOk(new DoneValue()));
         var speed = new SpeedViewModel(hub, new SettingsViewModel(hub));
-        core.Raise(new PrefsEvent(new Prefs(false, true, false)));
+        core.Raise(new PrefsEvent(new Prefs(false, true, false, true)));
         await speed.AnswerDataWarningAsync(DataWarningAnswer.Withdrawn, dontAskAgain: true);
         Assert.Empty(core.Sent);
     }
@@ -528,22 +591,22 @@ public class ViewModelTests
         await settings.SetAutoConnectCommand.ExecuteAsync(true);
         await settings.SetPhoneCommand.ExecuteAsync(new SerialPhoneChoice("00008140"));
         await settings.SetStrictDnsCommand.ExecuteAsync(false);
-        await settings.SetPrefsCommand.ExecuteAsync(new Prefs(true, false, true));
+        await settings.SetPrefsCommand.ExecuteAsync(new Prefs(true, false, true, true));
         Assert.Equal(new SetSettingsRequest(true, null, null), Assert.IsType<RequestCommand>(core.Sent[0]).Request);
         Assert.Equal(new SetSettingsRequest(null, new SerialPhoneChoice("00008140"), null), Assert.IsType<RequestCommand>(core.Sent[1]).Request);
         Assert.Equal(new SetSettingsRequest(null, null, false), Assert.IsType<RequestCommand>(core.Sent[2]).Request);
-        Assert.Equal(new SetPrefsCommand(new Prefs(true, false, true)), core.Sent[3]);
+        Assert.Equal(new SetPrefsCommand(new Prefs(true, false, true, true)), core.Sent[3]);
         Assert.NotNull(settings.Checks);
     }
 
     [Fact]
     public async Task Settings_take_prefs_from_the_reply_and_the_event()
     {
-        var (core, hub) = Fake(autoReply: new ReplyOk(new PrefsValue(new Prefs(true, true, true))));
+        var (core, hub) = Fake(autoReply: new ReplyOk(new PrefsValue(new Prefs(true, true, true, true))));
         var settings = new SettingsViewModel(hub);
-        Assert.Equal(new Prefs(true, true, true), await settings.LoadAsync());
-        core.Raise(new PrefsEvent(new Prefs(false, false, false)));
-        Assert.Equal(new Prefs(false, false, false), settings.Prefs);
+        Assert.Equal(new Prefs(true, true, true, true), await settings.LoadAsync());
+        core.Raise(new PrefsEvent(new Prefs(false, false, false, true)));
+        Assert.Equal(new Prefs(false, false, false, true), settings.Prefs);
     }
 
     [Fact]
@@ -553,7 +616,7 @@ public class ViewModelTests
         var settings = new SettingsViewModel(hub);
         var speed = new SpeedViewModel(hub, settings);
         Assert.Null(speed.Caps);
-        core.Raise(new PrefsEvent(new Prefs(true, true, false)));
+        core.Raise(new PrefsEvent(new Prefs(true, true, false, true)));
         speed.Caps = new SpeedCaps(20_000_000, 10_000_000, 10);
         await speed.StartCommand.ExecuteAsync(true);
         Assert.Equal(new SpeedStartCommand(true, true, new SpeedCaps(20_000_000, 10_000_000, 10)), Assert.Single(core.Sent));
