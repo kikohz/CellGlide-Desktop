@@ -94,6 +94,7 @@ async fn prefs_set_at_once_end_as_the_last_event_says() {
                     prefs: Prefs {
                         include_wifi: n % 2 == 0,
                         open_on_plug: n % 3 == 0,
+                        check_updates: n % 7 == 0,
                         speed_confirmed: n % 5 == 0,
                     },
                 })

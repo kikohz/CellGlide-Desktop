@@ -666,6 +666,7 @@ fn prefs() -> Prefs {
         speed_confirmed: true,
         include_wifi: false,
         open_on_plug: true,
+        check_updates: true,
     }
 }
 

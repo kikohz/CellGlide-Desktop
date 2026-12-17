@@ -14,6 +14,7 @@ mod leak;
 mod map;
 mod overview;
 mod speed;
+mod update;
 mod wireless;
 
 pub use apple::{AppleDevicesView, AppleWord, apple_devices, word as apple_word};
@@ -32,6 +33,7 @@ pub use overview::{
 };
 pub use speed::{SpeedDialog, SpeedLegView, SpeedRecordView, SpeedView, StageView};
 pub(crate) use speed::{SpeedLeg, SpeedPage, speed};
+pub use update::{UpdateDialogView, UpdatePhase, UpdateView, update};
 pub use wireless::{
     PairedPhoneView, WirelessInfoView, WirelessPhase, WirelessSettingsView, WirelessView,
     wireless_info, wireless_phase,

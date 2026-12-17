@@ -15,6 +15,8 @@ pub struct Prefs {
     pub include_wifi: bool,
     /// Open the window when an iPhone is plugged in (off by default, as on the Mac).
     pub open_on_plug: bool,
+    /// Ask once a day whether a newer release exists (on by default).
+    pub check_updates: bool,
 }
 
 impl Default for Prefs {
@@ -23,6 +25,7 @@ impl Default for Prefs {
             speed_confirmed: false,
             include_wifi: true,
             open_on_plug: false,
+            check_updates: true,
         }
     }
 }
@@ -32,6 +35,7 @@ pub enum PrefChange {
     SpeedConfirmed,
     IncludeWifi(bool),
     OpenOnPlug(bool),
+    CheckUpdates(bool),
 }
 
 impl Prefs {
@@ -40,6 +44,7 @@ impl Prefs {
             PrefChange::SpeedConfirmed => self.speed_confirmed = true,
             PrefChange::IncludeWifi(on) => self.include_wifi = on,
             PrefChange::OpenOnPlug(on) => self.open_on_plug = on,
+            PrefChange::CheckUpdates(on) => self.check_updates = on,
         }
     }
 }
@@ -117,6 +122,20 @@ mod tests {
         let prefs = load(&path);
         assert!(prefs.speed_confirmed);
         assert!(prefs.include_wifi);
+    }
+
+    #[test]
+    fn old_prefs_file_turns_checks_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cellglide/gui.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, br#"{"open_on_plug":true}"#).unwrap();
+        let prefs = load(&path);
+        assert!(prefs.open_on_plug);
+        assert!(prefs.check_updates);
+        let mut prefs = prefs;
+        prefs.apply(PrefChange::CheckUpdates(false));
+        assert!(!prefs.check_updates);
     }
 
     #[test]
