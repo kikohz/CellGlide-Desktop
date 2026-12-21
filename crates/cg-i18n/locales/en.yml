@@ -91,6 +91,9 @@ check:
     ok: "%{count} iPhone(s) detected"
     fail: "No iPhone is plugged in"
     fix: "Connect the iPhone with a cable and unlock it"
+    # Plugged in, but a program (usually the desktop's photo import) holds it as a camera.
+    held: "An iPhone is plugged in, but another program is holding it as a camera (usually the desktop's photo import), so the USB service can't use it"
+    fix_held: "pkill -x gvfsd-gphoto2; sudo systemctl restart usbmuxd (or close the program that opened the iPhone's photos, then unplug and plug the cable back in)"
   trust:
     ok: "The iPhone trusts this computer"
     fail: "The iPhone doesn't trust this computer yet: %{serials}"

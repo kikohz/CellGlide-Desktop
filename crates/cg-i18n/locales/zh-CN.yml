@@ -91,6 +91,8 @@ check:
     ok: "已检测到 %{count} 部 iPhone"
     fail: "没有检测到插着的 iPhone"
     fix: "用数据线连接 iPhone 并解锁屏幕"
+    held: "iPhone 已插上，但被另一个程序当作相机占用（通常是桌面的照片导入），USB 服务无法使用它"
+    fix_held: "pkill -x gvfsd-gphoto2; sudo systemctl restart usbmuxd（或关掉打开了 iPhone 照片的程序，再拔插一次数据线）"
   trust:
     ok: "iPhone 已信任这台电脑"
     fail: "iPhone 还没有信任这台电脑：%{serials}"

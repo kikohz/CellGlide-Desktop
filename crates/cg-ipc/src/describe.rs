@@ -833,6 +833,10 @@ pub fn check_lines(check: &Check) -> (String, Option<String>) {
         {
             "idle"
         }
+        // Plugged in, but held by another program (the service found it in sysfs).
+        (false, CheckId::Phone) if check.args.get("cause").map(String::as_str) == Some("held") => {
+            "held"
+        }
         _ if check_unchecked(check) => "unknown",
         (true, _) => "ok",
         (false, _) => "fail",
@@ -1089,6 +1093,31 @@ mod tests {
         let (line, fix) = check_lines(&check);
         assert!(line.starts_with("无法检查 DNS 端口 53"), "{line}");
         assert!(fix.unwrap().contains("重启电脑"));
+    }
+
+    #[test]
+    fn a_phone_held_by_another_program_has_its_own_sentence_and_fix() {
+        let _lang = language();
+        let held = Check::new(CheckId::Phone, false).with("cause", "held");
+        cg_i18n::set(Lang::En);
+        let (line, fix) = check_lines(&held);
+        assert!(
+            line.starts_with("An iPhone is plugged in, but another program"),
+            "{line}"
+        );
+        let fix = fix.unwrap();
+        assert!(
+            fix.starts_with("pkill -x gvfsd-gphoto2; sudo systemctl restart usbmuxd"),
+            "{fix}"
+        );
+        assert!(check_failed(&held));
+        cg_i18n::set(Lang::ZhCn);
+        let (line, fix) = check_lines(&held);
+        assert!(line.starts_with("iPhone 已插上，但被另一个程序"), "{line}");
+        assert!(fix.unwrap().contains("systemctl restart usbmuxd"));
+        // Without the cause, the usual sentence.
+        let (line, _) = check_lines(&Check::new(CheckId::Phone, false));
+        assert_eq!(line, "没有检测到插着的 iPhone");
     }
 
     #[test]

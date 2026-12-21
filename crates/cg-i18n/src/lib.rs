@@ -268,6 +268,8 @@ pub const KEYS: &[&str] = &[
     "check.phone.ok",
     "check.phone.fail",
     "check.phone.fix",
+    "check.phone.held",
+    "check.phone.fix_held",
     "check.trust.ok",
     "check.trust.fail",
     "check.trust.fix",

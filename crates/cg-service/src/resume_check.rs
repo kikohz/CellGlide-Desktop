@@ -65,6 +65,54 @@ pub fn phone_in_sysfs(root: &Path) -> bool {
     })
 }
 
+/// An iPhone that usbmuxd can't take: plugged in but still in its first configuration (the
+/// camera's PTP interface, class 06), with that interface claimed by a program through usbfs
+/// and no usbmux interface. GNOME's gvfs-gphoto2 mounts a plugged-in iPhone as a camera this
+/// way; usbmuxd's switch to the usbmux configuration then fails with LIBUSB_ERROR_BUSY and it
+/// never lists the phone (seen on Ubuntu 26.04, usbmuxd 1.1.1-7).
+pub fn phone_held(root: &Path) -> bool {
+    let devices = root.join("sys/bus/usb/devices");
+    let Ok(entries) = std::fs::read_dir(&devices) else {
+        return false;
+    };
+    let names: Vec<String> = entries
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names
+        .iter()
+        .filter(|name| !name.contains(':'))
+        .filter(|name| {
+            read_trimmed(&devices.join(name).join("idVendor")).as_deref() == Some(APPLE_VENDOR)
+        })
+        .any(|name| {
+            let prefix = format!("{name}:");
+            let interfaces: Vec<_> = names
+                .iter()
+                .filter(|i| i.starts_with(&prefix))
+                .map(|i| devices.join(i))
+                .collect();
+            let class = |p: &Path| {
+                [
+                    read_trimmed(&p.join("bInterfaceClass")),
+                    read_trimmed(&p.join("bInterfaceSubClass")),
+                    read_trimmed(&p.join("bInterfaceProtocol")),
+                ]
+            };
+            let usbmux = interfaces
+                .iter()
+                .any(|p| class(p) == [Some("ff".into()), Some("fe".into()), Some("02".into())]);
+            let held = interfaces.iter().any(|p| {
+                class(p)[0].as_deref() == Some("06")
+                    && std::fs::read_link(p.join("driver"))
+                        .ok()
+                        .and_then(|d| d.file_name().map(|n| n == "usbfs"))
+                        .unwrap_or(false)
+            });
+            held && !usbmux
+        })
+}
+
 /// The decision, with the endpoint, timing and restart injected.
 pub async fn run(
     root: &Path,
@@ -166,6 +214,38 @@ mod tests {
     #[test]
     fn finds_a_phone_with_the_usbmux_interface() {
         assert!(phone_in_sysfs(phone_root().path()));
+    }
+
+    /// A camera-mode iPhone: its PTP interface, bound to `driver`.
+    fn camera_phone(root: &Path, driver: &str) {
+        usb_device(root, "3-6", "05ac");
+        interface(root, "3-6:1.0", "06", "01", "01");
+        let drivers = root.join("sys/bus/usb/drivers").join(driver);
+        fs::create_dir_all(&drivers).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&drivers, root.join("sys/bus/usb/devices/3-6:1.0/driver"))
+            .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_phone_held_as_a_camera_is_found() {
+        let root = tempfile::tempdir().unwrap();
+        camera_phone(root.path(), "usbfs");
+        assert!(phone_held(root.path()));
+        assert!(!phone_in_sysfs(root.path()));
+        // Bound to a kernel driver, or with nothing bound: not held by a program.
+        let root = tempfile::tempdir().unwrap();
+        camera_phone(root.path(), "usb-storage");
+        assert!(!phone_held(root.path()), "a kernel driver");
+        let root = tempfile::tempdir().unwrap();
+        usb_device(root.path(), "3-6", "05ac");
+        interface(root.path(), "3-6:1.0", "06", "01", "01");
+        assert!(!phone_held(root.path()), "no driver");
+        // Already in the usbmux configuration: usbmuxd has it, whatever else is bound.
+        let root = phone_root();
+        assert!(!phone_held(root.path()));
+        assert!(!phone_held(Path::new("/nonexistent")));
     }
 
     #[test]

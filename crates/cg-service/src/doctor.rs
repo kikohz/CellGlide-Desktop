@@ -19,7 +19,14 @@ pub async fn checks(endpoint: &MuxEndpoint, root: &Path) -> Vec<Check> {
         .as_ref()
         .ok()
         .map(|devices| devices.iter().map(|d| d.serial.clone()).collect::<Vec<_>>());
-    result.extend(phone_and_trust(endpoint, serials.as_deref()).await);
+    let mut phone = phone_and_trust(endpoint, serials.as_deref()).await;
+    // Plugged in but held by another program: say so, with its own fix.
+    if let Some(check) = phone.iter_mut().find(|c| c.id == CheckId::Phone && !c.ok)
+        && crate::resume_check::phone_held(root)
+    {
+        check.args.insert("cause".into(), "held".into());
+    }
+    result.extend(phone);
     result.push(Check::new(
         CheckId::Resolved,
         root.join("run/systemd/resolve/stub-resolv.conf").exists(),
@@ -194,6 +201,39 @@ mod tests {
         std::fs::set_permissions(&rules, std::fs::Permissions::from_mode(0o755)).unwrap();
         // /etc/polkit-1/rules.d is root:polkitd 0750; the service user can't tell, so no false alarm.
         assert!(check(&checks, CheckId::PolkitRule).ok, "{checks:?}");
+    }
+
+    /// GNOME's photo import holds the iPhone as a camera: usbmuxd lists nothing, and the
+    /// doctor says why, with its own fix.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_phone_held_by_another_program_says_so() {
+        let mux = FakeMux::start().await;
+        let root = root_with(&[
+            "usr/sbin/usbmuxd",
+            "sys/bus/usb/devices/3-6/idVendor",
+            "sys/bus/usb/devices/3-6:1.0/bInterfaceClass",
+        ]);
+        let devices = root.path().join("sys/bus/usb/devices");
+        std::fs::write(devices.join("3-6/idVendor"), "05ac\n").unwrap();
+        std::fs::write(devices.join("3-6:1.0/bInterfaceClass"), "06\n").unwrap();
+        let usbfs = root.path().join("sys/bus/usb/drivers/usbfs");
+        std::fs::create_dir_all(&usbfs).unwrap();
+        std::os::unix::fs::symlink(&usbfs, devices.join("3-6:1.0/driver")).unwrap();
+        let checks = checks(&mux.endpoint(), root.path()).await;
+        let phone = check(&checks, CheckId::Phone);
+        assert!(!phone.ok);
+        assert_eq!(phone.args["cause"], "held");
+        // A phone usbmuxd does list is never reported held.
+        mux.attach(device("aaaa", 1));
+        let checks = checks_again(&mux, root.path()).await;
+        assert!(check(&checks, CheckId::Phone).ok);
+        assert!(!check(&checks, CheckId::Phone).args.contains_key("cause"));
+    }
+
+    #[cfg(unix)]
+    async fn checks_again(mux: &FakeMux, root: &Path) -> Vec<Check> {
+        checks(&mux.endpoint(), root).await
     }
 
     #[cfg(unix)]
