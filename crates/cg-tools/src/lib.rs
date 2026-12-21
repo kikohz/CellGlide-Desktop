@@ -4,6 +4,7 @@
 
 pub mod dns_leak;
 pub mod https;
+pub mod map;
 pub mod net;
 pub mod paths;
 pub mod prefs;

@@ -76,7 +76,7 @@ impl Config {
             leak_target: Target::leakcheck(),
             diag_target: diag_target(diag_override().as_deref()),
             geoip_target: crate::map::geoip_target(),
-            geoip_dir: geoip_dir(),
+            geoip_dir: cg_tools::map::geoip_dir(),
             uplink: cg_tools::uplink::physical_uplink,
             resolve: cg_tools::dns_leak::system_resolve,
             retry: Duration::from_secs(2),
@@ -92,20 +92,6 @@ impl Config {
             route_override: None,
         }
     }
-}
-
-/// `%LOCALAPPDATA%\CellGlide\GeoIP`, beside the preferences.
-#[cfg(windows)]
-fn geoip_dir() -> PathBuf {
-    cg_tools::paths::app_dir().join("GeoIP")
-}
-
-/// Linux keeps it with its other state (`~/.local/state/cellglide/GeoIP`).
-#[cfg(not(windows))]
-fn geoip_dir() -> PathBuf {
-    cg_tools::paths::state_home()
-        .join("cellglide")
-        .join("GeoIP")
 }
 
 /// Where diagnostics are sent. A debug build may point them at a local fake for acceptance:

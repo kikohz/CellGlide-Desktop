@@ -1,5 +1,6 @@
-//! The destination map page: where this session's traffic went, after the Mac's `MapPage`. The
-//! list is the page's own (XAML); `globe` is handed to the globe as it is.
+//! The destination map page: where this session's traffic went, after the Mac's `MapPage`. Both
+//! apps draw this: Windows (XAML, through cg-ffi) and Linux (iced). The list is each page's own;
+//! `globe` is what the globe draws.
 
 use cg_i18n::{Lang, tr};
 use cg_ipc::DestinationsSnapshot;
@@ -43,7 +44,7 @@ pub struct MapView {
     pub retry: Option<String>,
     pub credit: String,
     pub credit_url: String,
-    /// In the globe's place when the WebView2 runtime is missing.
+    /// Windows: in the globe's place when the WebView2 runtime is missing.
     pub webview_missing: String,
     pub globe: GlobeData,
 }
@@ -115,7 +116,7 @@ pub struct GlobePlace {
 
 /// What the page knows: first the location data, then what the service said.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum MapState<'a> {
+pub enum MapState<'a> {
     /// The location data is downloading; how far.
     Loading(f32),
     /// No location data: the download failed and there is no earlier one.
@@ -129,15 +130,15 @@ pub(crate) enum MapState<'a> {
 
 /// The service's answer, located.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Located<'a> {
-    pub(crate) snapshot: &'a DestinationsSnapshot,
+pub struct Located<'a> {
+    pub snapshot: &'a DestinationsSnapshot,
     /// `cg_map::places::places` of the snapshot: the busiest places, with their rates.
-    pub(crate) places: &'a [Place],
+    pub places: &'a [Place],
     /// Where the phone's exit address is.
-    pub(crate) exit: Option<&'a Region>,
+    pub exit: Option<&'a Region>,
 }
 
-pub(crate) fn map(state: MapState<'_>, tz: &TimeZone) -> MapView {
+pub fn map(state: MapState<'_>, tz: &TimeZone) -> MapView {
     let mut view = MapView {
         phase: MapPhase::Loading,
         progress: None,
@@ -315,7 +316,7 @@ fn size(bytes: i64) -> String {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
     use cg_map::places::Path;
     use jiff::Timestamp;
@@ -330,7 +331,7 @@ pub(crate) mod tests {
         lang(Lang::En)
     }
 
-    pub(crate) fn place(id: &str, site: &str, rate: f64) -> Place {
+    pub(super) fn place(id: &str, site: &str, rate: f64) -> Place {
         Place {
             id: id.into(),
             service: site.into(),
@@ -389,7 +390,6 @@ pub(crate) mod tests {
             }]
         );
         assert!(v.rows.is_empty() && v.globe == GlobeData::default() && v.retry.is_none());
-        assert_eq!(crate::testing::plain_shape(&v), Ok(()));
     }
 
     #[test]
@@ -476,7 +476,6 @@ pub(crate) mod tests {
         assert_eq!(v.globe.places.len(), 2);
         assert_eq!(v.globe.places[0].download_rate, 2_000.0);
         assert!(v.globe.places[0].active && !v.globe.places[1].active);
-        assert_eq!(crate::testing::plain_shape(&v), Ok(()));
     }
 
     #[test]

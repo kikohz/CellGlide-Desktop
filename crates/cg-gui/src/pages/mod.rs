@@ -6,6 +6,7 @@ pub mod about;
 pub mod diagnostics;
 pub mod history;
 pub mod leak;
+pub mod map;
 pub mod overview;
 pub mod settings;
 pub mod speed;
@@ -44,6 +45,7 @@ impl Ctx<'_> {
 pub enum PageMsg {
     Speed(speed::Msg),
     Leak(leak::Msg),
+    Map(map::Msg),
     History(history::Msg),
     Diagnostics(diagnostics::Msg),
     Settings(settings::Msg),
@@ -54,6 +56,7 @@ pub enum PageMsg {
 pub struct Pages {
     pub speed: speed::State,
     pub leak: leak::State,
+    pub map: map::State,
     pub history: history::State,
     pub diagnostics: diagnostics::State,
     pub settings: settings::State,
@@ -65,6 +68,7 @@ impl Pages {
         match message {
             PageMsg::Speed(m) => speed::update(&mut self.speed, m, ctx),
             PageMsg::Leak(m) => leak::update(&mut self.leak, m, ctx),
+            PageMsg::Map(m) => map::update(&mut self.map, m, ctx),
             PageMsg::History(m) => history::update(&mut self.history, m, ctx),
             PageMsg::Diagnostics(m) => diagnostics::update(&mut self.diagnostics, m, ctx),
             PageMsg::Settings(m) => settings::update(&mut self.settings, m, ctx),
@@ -77,15 +81,15 @@ impl Pages {
         match section {
             Section::SpeedTest => speed::view(&self.speed, ctx).map(PageMsg::Speed),
             Section::DnsLeak => leak::view(&self.leak, ctx).map(PageMsg::Leak),
+            Section::Map => map::view(&self.map, ctx).map(PageMsg::Map),
             Section::History => history::view(&self.history, ctx).map(PageMsg::History),
             Section::Diagnostics => {
                 diagnostics::view(&self.diagnostics, ctx).map(PageMsg::Diagnostics)
             }
             Section::Settings => settings::view(&self.settings, ctx).map(PageMsg::Settings),
             Section::About => about::view(&self.about, ctx).map(PageMsg::About),
-            // The app draws Overview itself (`overview::view`); Linux has no map page, and its
-            // sidebar never offers one (`ui::GROUPS`).
-            Section::Overview | Section::Map => iced::widget::column![].into(),
+            // The app draws Overview itself (`overview::view`).
+            Section::Overview => iced::widget::column![].into(),
         }
     }
 }

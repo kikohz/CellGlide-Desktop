@@ -5,7 +5,7 @@ use crate::autostart;
 use crate::effect::{AfterMsg, Effect};
 use crate::ipc;
 use crate::pages::{
-    Ctx, PageMsg, Pages, about, diagnostics, history, leak, overview, settings, speed,
+    Ctx, PageMsg, Pages, about, diagnostics, history, leak, map, overview, settings, speed,
 };
 use crate::panel::{self, PanelAction, PanelState};
 use crate::widgets::kit::{self, Tone};
@@ -312,9 +312,12 @@ impl App {
         entered
     }
 
-    /// A page was shown: the speed test reads the uplink at once rather than after 5 s, and
-    /// the history asks for its day.
+    /// A page was shown: the speed test reads the uplink at once rather than after 5 s, the
+    /// history asks for its day, and the map starts over.
     fn entered(&mut self) -> Task<Message> {
+        if self.section == Section::Map {
+            self.pages.map.entered(Instant::now());
+        }
         if self.section == Section::History {
             return self.load_history();
         }
@@ -726,6 +729,17 @@ impl App {
         }
         if self.window.is_some() && self.section == Section::SpeedTest {
             subscriptions.push(iced::time::every(UPLINK_EVERY).map(|_| uplink_message()));
+        }
+        // The map is kept current, and its globe turns, only while it is shown.
+        if self.window.is_some() && self.section == Section::Map {
+            subscriptions.push(
+                Subscription::run_with(self.pages.map.run, map::updates)
+                    .map(|m| Message::Page(PageMsg::Map(m))),
+            );
+            subscriptions.push(
+                iced::time::every(map::FRAME)
+                    .map(|t| Message::Page(PageMsg::Map(map::Msg::Frame(t)))),
+            );
         }
         if self.window.is_some() && self.section == Section::History {
             subscriptions.push(

@@ -43,11 +43,20 @@ pub fn secondary<'a>(content: impl text::IntoFragment<'a>) -> text::Text<'a> {
 
 /// A page: its title, then the content centred at most 620 wide, scrolling, padded 24 / 20.
 pub fn page<'a, M: 'a>(title: String, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    page_width(title, content, 620.0)
+}
+
+/// [`page`], at most `max_width` wide.
+pub fn page_width<'a, M: 'a>(
+    title: String,
+    content: impl Into<Element<'a, M>>,
+    max_width: f32,
+) -> Element<'a, M> {
     let body = column![text(title).size(20).font(SEMIBOLD), content.into()]
         .spacing(18)
         .width(Length::Fill);
     scrollable(
-        container(container(body).max_width(620))
+        container(container(body).max_width(max_width))
             .center_x(Length::Fill)
             .padding([20, 24]),
     )

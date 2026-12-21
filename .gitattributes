@@ -1,6 +1,7 @@
 * text=auto eol=lf
 *.png binary
 *.rgba binary
+*.bin binary
 *.gpg binary
 *.ico binary
 *.zip binary

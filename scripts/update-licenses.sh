@@ -19,10 +19,11 @@
 #
 # Linux layout: line 1 is a header holding the FNV-1a 64 checksum of Cargo.lock; then the crates
 # cargo-about finds (packaging/licenses/about.toml, the whole workspace for the Linux targets); then
-# the C code cargo-about cannot see: hev-socks5-tunnel and what it bundles (crates/hev-sys/hev, git
+# the code cargo-about cannot see: hev-socks5-tunnel and what it bundles (crates/hev-sys/hev, git
 # submodules), libyaml (its upstream notice is kept in packaging/licenses/libyaml-License.txt,
-# because hev's own yaml/License only names hev), and the distinct per-file license notices of the
-# bundled C sources (scripts/extract-notices.py).
+# because hev's own yaml/License only names hev), COBE (MIT: the destination map's globe is ported
+# from it, and crates/cg-gui/assets/globe-land.bin is its land map), and the distinct per-file
+# license notices of the bundled C sources (scripts/extract-notices.py).
 #
 # Windows layout: the same header line (same checksum); "CellGlide third-party licenses (Rust
 # crates, Windows)"; a blank line; then the crates of what the Windows package ships, cg-ffi
@@ -130,7 +131,8 @@ hev=crates/hev-sys/hev
     "lwIP|$hev/third-part/lwip/LICENSE" \
     "hev-task-system|$hev/third-part/hev-task-system/LICENSE" \
     "yaml (hev's copy)|$hev/third-part/yaml/License" \
-    "libyaml|packaging/licenses/libyaml-License.txt"; do
+    "libyaml|packaging/licenses/libyaml-License.txt" \
+    "cobe 2.0.1 (https://github.com/shuding/cobe): the destination map's globe and its land map|windows/CellGlide.App/Assets/Map/cobe-LICENSE.txt"; do
     echo "================================================================================"
     echo "${entry%%|*}"
     echo

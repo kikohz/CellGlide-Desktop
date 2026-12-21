@@ -17,6 +17,7 @@ testkit = []
 bytes.workspace = true
 cg-i18n.workspace = true
 cg-ipc.workspace = true
+cg-map.workspace = true
 futures.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
@@ -47,4 +48,8 @@ windows = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+# Small IP location databases, packed as the server packs them.
+cg-map = { workspace = true, features = ["testkit"] }
+flate2.workspace = true
+sha2.workspace = true
 tempfile.workspace = true

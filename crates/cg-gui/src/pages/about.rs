@@ -185,6 +185,14 @@ mod tests {
         }
     }
 
+    /// The destination map's globe ports COBE (MIT), and its land map is COBE's.
+    #[test]
+    fn the_globes_cobe_license_is_listed() {
+        let cobe = include_str!("../../../../windows/CellGlide.App/Assets/Map/cobe-LICENSE.txt");
+        assert!(LICENSES.contains("\ncobe 2.0.1 (https://github.com/shuding/cobe)"));
+        assert!(LICENSES.contains(cobe.trim()));
+    }
+
     #[test]
     fn licenses_are_not_older_than_cargo_lock() {
         let lock = include_str!("../../../../Cargo.lock");

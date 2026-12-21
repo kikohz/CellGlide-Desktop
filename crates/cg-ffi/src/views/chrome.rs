@@ -47,7 +47,7 @@ pub enum MenuKind {
     Quit,
 }
 
-/// One group of the sidebar (`ui::WINDOWS_GROUPS`, which is a fixed array of pairs).
+/// One group of the sidebar (`ui::GROUPS`, which is a fixed array of pairs).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SidebarGroupView {
     pub heading: Option<String>,
@@ -110,7 +110,7 @@ fn menu(look: &ui::TrayLook) -> Vec<MenuItemView> {
 }
 
 fn sidebar() -> Vec<SidebarGroupView> {
-    ui::WINDOWS_GROUPS
+    ui::GROUPS
         .iter()
         .map(|(heading, sections)| SidebarGroupView {
             heading: heading.map(|key| tr(key, &[])),

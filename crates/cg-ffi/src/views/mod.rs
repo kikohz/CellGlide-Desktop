@@ -11,7 +11,6 @@ mod apple;
 mod chrome;
 mod history;
 mod leak;
-mod map;
 mod overview;
 mod speed;
 mod update;
@@ -26,8 +25,11 @@ pub use history::{
 };
 pub(crate) use leak::{LeakOutcome, leak};
 pub use leak::{LeakResultView, LeakView, ResolverGroupView};
-pub use map::{ExitRowView, GlobeData, GlobeExit, GlobePlace, MapPhase, MapView, PlaceRowView};
-pub(crate) use map::{Located, MapState, map};
+// The map's page is shared with the Linux app: it lives in cg-tools.
+pub use cg_tools::map::{
+    ExitRowView, GlobeData, GlobeExit, GlobePlace, MapPhase, MapView, PlaceRowView,
+};
+pub(crate) use cg_tools::map::{Located, MapState, map};
 pub use overview::{
     BatteryView, HealthRowView, HeatView, OverviewView, PhoneCardView, SettingsView, overview,
 };

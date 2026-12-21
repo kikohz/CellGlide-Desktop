@@ -2,6 +2,7 @@
 
 pub mod checks;
 pub mod curve;
+pub mod globe;
 pub mod kit;
 pub mod pager;
 pub mod phone_card;
