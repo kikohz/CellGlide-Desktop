@@ -701,7 +701,14 @@ fn update_view(phase: UpdatePhase, test_build: bool, skipped: Option<&str>) -> U
         version: "1.3.0".into(),
         test_build,
     };
-    views::update(phase, Some(&latest), "1.2.0", skipped, true)
+    views::update(
+        phase,
+        Some(&latest),
+        "1.2.0",
+        skipped,
+        true,
+        cg_tools::update::Installer::PowerShell,
+    )
 }
 
 fn update_event(phase: UpdatePhase, test_build: bool, skipped: Option<&str>) -> Event {

@@ -3,6 +3,7 @@
 
 use crate::app::Message;
 use crate::panel;
+use crate::update;
 use crate::widgets::kit::{self, SEMIBOLD, Tone, ToneColor};
 use crate::widgets::phone_card;
 use cg_i18n::tr;
@@ -10,8 +11,9 @@ use cg_ipc::describe::ui::{
     Section, ServiceDown, button_label, connected_health_line, device_subtitle, health_tone,
 };
 use cg_ipc::{Snapshot, describe};
-use iced::Element;
-use iced::widget::{button, column, rule, text};
+use cg_tools::update::UpdateView;
+use iced::widget::{button, column, row, rule, text};
+use iced::{Alignment, Element, Length};
 use jiff::Timestamp;
 
 /// What the page reads from the app.
@@ -22,6 +24,7 @@ pub struct View<'a> {
     /// The last connect / disconnect press is still being carried out.
     pub command_pending: bool,
     pub now: Timestamp,
+    pub update: UpdateView,
 }
 
 pub fn view<'a>(page: View<'a>) -> Element<'a, Message> {
@@ -45,7 +48,23 @@ pub fn view<'a>(page: View<'a>) -> Element<'a, Message> {
             .style(panel::main_button_style(page.snapshot)),
     );
 
-    let mut cards = column![kit::card(None, state)].spacing(14);
+    let mut cards = column![].spacing(14);
+    if let Some(banner) = page.update.banner {
+        cards = cards.push(kit::card(
+            None,
+            row![
+                text(banner).size(13).font(SEMIBOLD).width(Length::Fill),
+                button(text(tr("update.skip", &[])).size(13))
+                    .on_press(Message::Update(update::Msg::Skip))
+                    .style(button::text),
+                button(text(page.update.view_label).size(13))
+                    .on_press(Message::Update(update::Msg::Open)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ));
+    }
+    cards = cards.push(kit::card(None, state));
     if let Some(card) = page
         .snapshot
         .and_then(|s| s.phone.as_ref())
@@ -107,6 +126,17 @@ mod tests {
                 command_error: error,
                 command_pending: error.is_some(),
                 now: Timestamp::now(),
+                update: cg_tools::update::update(
+                    cg_tools::update::UpdatePhase::Available,
+                    Some(&cg_tools::update::Latest {
+                        version: "99.0.0".into(),
+                        test_build: false,
+                    }),
+                    "1.0.0",
+                    None,
+                    error.is_none(),
+                    cg_tools::update::Installer::Apt,
+                ),
             });
         }
     }

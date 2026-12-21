@@ -29,6 +29,8 @@
 #   polkit rules, maintainer scripts), so a stale package from one build machine stops the run.
 # - scripts/release-linux-json.py writes the website's download data: dist/<v>/release-linux.json
 #   before any upload (a failure aborts the publish), repo/release-linux.json (never uploaded) on a --dry-run.
+# - The same script writes repo/linux/latest.json, which the app's update reminder reads. It is
+#   uploaded last, so nobody is told of a version that apt and dnf do not offer yet.
 # - Every rpm in repo/ is verified in a fedora:42 container (rpm 4.20, like the clients) after signing.
 # - GNUPGHOME is honoured (gpg does it by default; it is also passed to rpmsign).
 # - CELLGLIDE_KEYS_DIR (default packaging/keys), CELLGLIDE_SIGNED_DIR (default signed.noindex),
@@ -281,6 +283,7 @@ tier() {
         apt/dists/stable/InRelease) echo 5 ;;
         rpm/*/repodata/repomd.xml) echo 6 ;;
         rpm/*/repodata/repomd.xml.asc) echo 7 ;;
+        linux/latest.json) echo 8 ;;
         *) echo 2 ;;
     esac
 }
@@ -288,6 +291,7 @@ ctype() {
     case "$1" in
         *.deb) echo application/vnd.debian.binary-package ;;
         *.rpm) echo application/x-rpm ;;
+        *.json) echo application/json ;;
         *.gz) echo application/gzip ;;
         *.zst) echo application/zstd ;;
         *.xml) echo application/xml ;;
@@ -305,6 +309,9 @@ cache() {
         *) echo "no-cache" ;;
     esac
 }
+mkdir -p "$REPO/linux"
+python3 "$ROOT/scripts/release-linux-json.py" --root "$ROOT" --signed "$SIGNED" --pkgver "$VERSION" --date "$(date -u +%F)" --latest > "$REPO/linux/latest.json" \
+    || die "could not generate linux/latest.json; nothing was uploaded"
 cd "$REPO"
 ORDER=$(mktemp)
 trap 'rm -f "$ORDER"' EXIT

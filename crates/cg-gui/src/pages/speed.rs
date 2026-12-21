@@ -17,11 +17,8 @@ use cg_tools::speed::{
     SpeedResult, Stage, Summary, history::LIMIT, needs_confirmation, plan, run,
 };
 use futures::{SinkExt, Stream};
-use iced::widget::{
-    button, center, checkbox, column, container, opaque, progress_bar, row, rule, space, stack,
-    text,
-};
-use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
+use iced::widget::{button, checkbox, column, container, progress_bar, row, rule, space, text};
+use iced::{Alignment, Element, Length, Theme};
 use std::future::Future;
 use std::path::PathBuf;
 use tokio::sync::watch;
@@ -585,30 +582,6 @@ fn controls<'a>(state: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
     col.push(line).into()
 }
 
-/// A dialog over the page: the page dimmed and blocked, the box in the middle.
-fn overlay<'a>(page: Element<'a, Msg>, content: Element<'a, Msg>) -> Element<'a, Msg> {
-    let dialog = container(content)
-        .padding(20)
-        .max_width(360)
-        .style(|theme: &Theme| {
-            let palette = theme.extended_palette();
-            container::Style {
-                background: Some(Background::Color(palette.background.base.color)),
-                border: Border {
-                    color: palette.background.base.text.scale_alpha(0.15),
-                    width: 1.0,
-                    radius: 10.0.into(),
-                },
-                ..container::Style::default()
-            }
-        });
-    let backdrop = center(dialog).style(|_: &Theme| container::Style {
-        background: Some(Background::Color(Color::BLACK.scale_alpha(0.3))),
-        ..container::Style::default()
-    });
-    stack![page, opaque(backdrop)].into()
-}
-
 fn dialog_buttons<'a>(
     cancel: Msg,
     confirm: (String, Msg),
@@ -676,8 +649,8 @@ pub fn view<'a>(state: &'a State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
     body = body.push(history(state, &jiff::tz::TimeZone::system()));
     let page = kit::page(tr("nav.speed_test", &[]), body);
     match dialog(state) {
-        Some(Dialog::DataWarning) => overlay(page, data_warning(state)),
-        Some(Dialog::ClearHistory) => overlay(page, clear_dialog()),
+        Some(Dialog::DataWarning) => kit::overlay(page, data_warning(state), 360.0),
+        Some(Dialog::ClearHistory) => kit::overlay(page, clear_dialog(), 360.0),
         None => page,
     }
 }

@@ -297,8 +297,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
         }
     }
 
+    body = body.push(rule::horizontal(1));
+    if let Some(line) = app.update_view().tray {
+        body = body.push(menu_row(line, Message::ShowUpdate));
+    }
     body = body
-        .push(rule::horizontal(1))
         .push(menu_row(tr("panel.open", &[]), Message::OpenWindow(None)))
         .push(menu_row(tr("panel.quit", &[]), Message::Quit));
 

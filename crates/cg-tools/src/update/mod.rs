@@ -1,14 +1,24 @@
-//! The update reminder's pure logic: the manifest at `pkg.cellglide.com`, version order, and the
-//! record of the last check (`update.json` beside the other per-user files).
+//! The update reminder, for both apps: the manifest at `pkg.cellglide.com` and the one request
+//! that reads it, version order, the record of the last check (`update.json` beside the other
+//! per-user files) and, in [`view`], what the apps show.
 
+pub mod view;
+
+pub use view::{Installer, UpdateDialogView, UpdatePhase, UpdateView, update};
+
+use crate::https::{Target, get_limited};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Where the manifest lives on the package host.
-pub const MANIFEST_PATH: &str = "/windows/latest.json";
+/// Where each app's manifest lives on the package host.
+pub const WINDOWS_MANIFEST: &str = "/windows/latest.json";
+pub const LINUX_MANIFEST: &str = "/linux/latest.json";
+/// latest.json is a few lines.
+const MANIFEST_LIMIT: usize = 64 * 1024;
+const MANIFEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Time between successful checks.
 pub const INTERVAL: Duration = Duration::from_secs(24 * 3600);
 /// Time before trying again after a failed check.
@@ -41,6 +51,46 @@ pub fn parse(json: &[u8], arch: &str) -> Option<Latest> {
         version,
         test_build,
     })
+}
+
+/// Where the manifest comes from: `pkg.cellglide.com` over TLS, unless `over` (the variable
+/// `CELLGLIDE_UPDATE_BASE`, which release builds read too, for acceptance against a local fake)
+/// is exactly `http://127.0.0.1:<port>` or `http://localhost:<port>`, with at most a trailing
+/// `/`. Anything else is ignored.
+pub fn update_target(over: Option<&str>) -> Target {
+    over.and_then(loopback).unwrap_or_else(|| Target {
+        host: "pkg.cellglide.com".into(),
+        port: 443,
+        tls: true,
+    })
+}
+
+fn loopback(url: &str) -> Option<Target> {
+    let authority = url.strip_prefix("http://")?;
+    let authority = authority.strip_suffix('/').unwrap_or(authority);
+    let (host, port) = authority.split_once(':')?;
+    if host != "127.0.0.1" && host != "localhost" {
+        return None;
+    }
+    if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let port = port.parse::<u16>().ok().filter(|port| *port != 0)?;
+    Some(Target {
+        host: host.into(),
+        port,
+        tls: false,
+    })
+}
+
+/// One check: the release for this machine; `None` unless the server answers 200 with a manifest
+/// (at `path`) that has this architecture. Sends only the User-Agent, which names the app version.
+pub async fn fetch(target: &Target, path: &str) -> Option<Latest> {
+    let user_agent = cg_ipc::user_agent();
+    match get_limited(target, path, &user_agent, MANIFEST_TIMEOUT, MANIFEST_LIMIT).await {
+        Ok((200, body)) => parse(&body, this_arch()),
+        _ => None,
+    }
 }
 
 /// `major.minor.patch` and the dot-separated pre-release identifiers, if `text` is exactly that.
@@ -304,5 +354,47 @@ mod tests {
             ..Record::default()
         };
         assert_eq!(wait(&record, now), Duration::from_secs(3600));
+    }
+
+    #[test]
+    fn update_target_accepts_only_loopback() {
+        let production = Target {
+            host: "pkg.cellglide.com".into(),
+            port: 443,
+            tls: true,
+        };
+        assert_eq!(
+            update_target(Some("http://127.0.0.1:8765")),
+            Target {
+                host: "127.0.0.1".into(),
+                port: 8765,
+                tls: false,
+            }
+        );
+        assert_eq!(
+            update_target(Some("http://localhost:8765/")),
+            Target {
+                host: "localhost".into(),
+                port: 8765,
+                tls: false,
+            }
+        );
+        for other in [
+            None,
+            Some(""),
+            Some("https://evil.example"),
+            Some("http://10.0.0.1:80"),
+            Some("http://127.0.0.1:0"),
+            Some("http://127.0.0.1"),
+            Some("http://127.0.0.1:"),
+            Some("http://127.0.0.1:+80"),
+            Some("http://127.0.0.1:80/windows"),
+            Some("https://127.0.0.1:8765"),
+            Some("http://127.0.0.1.evil.com:80"),
+            Some("http://user@127.0.0.1:80"),
+            Some("junk"),
+        ] {
+            assert_eq!(update_target(other), production, "{other:?}");
+        }
     }
 }

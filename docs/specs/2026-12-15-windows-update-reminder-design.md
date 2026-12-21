@@ -15,7 +15,7 @@ Windows 版靠官网 zip 或 `irm https://pkg.cellglide.com/install.ps1 | iex` �
 **非目标**
 - 一键更新、后台下载、校验 zip、调用 `install.ps1`（1.0 设计 §2 的「应用内自动更新」仍不做）。
 - Windows 系统通知（toast）、托盘图标角标。
-- Linux：靠 apt / dnf 更新，不加这个功能。
+- ~~Linux：靠 apt / dnf 更新，不加这个功能。~~ 用户 2026-12-21 决定 Linux 也做，见 §9。
 
 **反目标**（能用也算失败）
 - 改动任何网络设置（AGENTS.md）。检查只是界面进程发出的一个普通 HTTPS GET 请求。
@@ -82,7 +82,7 @@ Windows 版靠官网 zip 或 `irm https://pkg.cellglide.com/install.ps1 | iex` �
 
 **Rust**
 - `cg-tools`（或新模块）：`latest.json` 解析、semver 比较、检查是否到期。纯函数，带单元测试。
-- `cg-tools::prefs::Prefs` 只新增 `check_updates: bool`（默认 true），加 `#[serde(default)]`，旧 prefs.json 照样能读。Linux 的 cg-gui 共用这个结构体，但不使用这个字段。
+- `cg-tools::prefs::Prefs` 只新增 `check_updates: bool`（默认 true），加 `#[serde(default)]`，旧 prefs.json 照样能读。Linux 的 cg-gui 共用这个结构体和这个字段（§9）。
 - 检查记录和忽略的版本都放在 `%LOCALAPPDATA%\CellGlide\update.json`：`{checked_at, latest, skipped}`。`skipped` 不放进 Prefs，因为 C# 的 `SetPrefs` 会整份写回 prefs，可能把刚记下的忽略冲掉。写入方式和 GeoIP 的 `mark_checked` 一样，写坏了或读不出来就当作从没检查过。
 - `cg-ffi/src/update.rs`：
   - 命令：`UpdateWatch`（开始后台定时检查）、`UpdateCheck`（手动检查）→ 回复 `ReplyValue::Update { view }`；`UpdateSkip { version }`。
@@ -128,3 +128,15 @@ Windows 版靠官网 zip 或 `irm https://pkg.cellglide.com/install.ps1 | iex` �
 
 ## 8. 发布顺序
 网站上的隐私政策改动要在带更新检查的 Windows 版本（1.3.0）发布之前或同时上线，因为这项检查默认开启。
+
+## 9. Linux（2026-12-21 用户决定加入）
+
+行为与 §4 相同，不同之处：
+- 数据来源是 `https://pkg.cellglide.com/linux/latest.json`，由 `scripts/sign-and-publish.sh` 生成，排在所有文件之后上传，这样 apt / dnf 还装不到的版本不会先提醒。在第一次用新脚本发布之前，这个文件不存在：自动检查不显示任何东西，手动检查显示「无法检查更新」。
+- 对话框按系统给出命令：已配置软件源的 Debian / Ubuntu 用 `sudo apt update && sudo apt install cellglide`；没有配置的用 `setup-apt.sh` 一行命令；其他系统（Fedora）用 `sudo dnf upgrade --refresh cellglide`。链接指向 `#linux`。
+- 包管理器不会重启正在运行的界面，所以说明里请用户升级后退出 CellGlide 再重新打开。
+- 概览页提示条上是「忽略此版本」按钮，不是 ×。
+- 界面每 60 秒看一次是否到了该检查的时间，按系统时钟算，睡眠的时间也算在内。
+- 结构：清单、版本比较、请求和文案在 `cg-tools::update`，两个应用共用；Linux 的状态和对话框在 `cg-gui/src/update.rs`，记录在 `~/.config/cellglide/update.json`。
+
+**发布前必须做**：官网隐私政策现在写着「Linux 客户端不自己检查更新，通过 apt 或 dnf 更新」。带这个功能的 Linux 版本发布之前或同时，要把这句改掉（中、英、西），并把 Linux 加进「自动检查更新」那一段和「你的选择」一节。

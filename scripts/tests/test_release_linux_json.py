@@ -62,6 +62,16 @@ class ReleaseLinuxJsonTest(unittest.TestCase):
         self.assertEqual(d["files"][0]["size"], len(deb))
         self.assertEqual(d["files"][0]["sha256"], sha(deb))
 
+    def test_latest_for_the_app(self):
+        fake(self.root, "1.0.0~beta.2")
+        d = mod.build(self.root, "1.0.0~beta.2", "2026-10-16", BASE)
+        # The shape cg_tools::update::parse reads, with the version in semver spelling.
+        self.assertEqual(mod.latest(d), {
+            "version": "1.0.0-beta.2",
+            "x64": {"test_build": False},
+            "arm64": {"test_build": False},
+        })
+
     def test_beta_names(self):
         fake(self.root, "1.0.0~beta.2")
         d = mod.build(self.root, "1.0.0~beta.2", "2026-10-16", BASE)

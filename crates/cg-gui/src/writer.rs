@@ -1,10 +1,11 @@
-//! The one thread that writes the GUI's files (preferences, speed test history). Jobs run one at
+//! The one thread that writes the GUI's files (preferences, speed test history, update record). Jobs run one at
 //! a time in the order they were submitted, so two saves never overlap on the same temporary
 //! file, an older snapshot never lands after a newer one, and a history Add and Clear apply in
 //! the order the user made them. The UI thread only sends a job; it never touches the disk.
 
 use cg_tools::prefs::{self, Prefs};
 use cg_tools::speed::{HistoryOp, Record, history};
+use cg_tools::update;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Sender, channel};
@@ -14,6 +15,7 @@ type HistoryReply = Result<Vec<Record>, String>;
 
 enum Job {
     Prefs(PathBuf, Prefs),
+    Update(PathBuf, update::Record),
     History(PathBuf, HistoryOp, oneshot::Sender<HistoryReply>),
     /// Answered once every job before it is done.
     #[cfg(test)]
@@ -62,6 +64,10 @@ impl Writer {
         self.send(Job::Prefs(path, prefs));
     }
 
+    pub fn save_update(&self, path: PathBuf, record: update::Record) {
+        self.send(Job::Update(path, record));
+    }
+
     /// Applies `op` to the history file after everything submitted before it.
     pub fn history(&self, path: PathBuf, op: HistoryOp) -> oneshot::Receiver<HistoryReply> {
         let (reply, receiver) = oneshot::channel();
@@ -82,6 +88,12 @@ fn run(job: Job) {
     match job {
         Job::Prefs(path, prefs) => {
             if let Err(error) = prefs::save(&path, &prefs) {
+                eprintln!("cellglide-gui: can't save {}: {error}", path.display());
+            }
+        }
+        // Not being able to write it only means asking, or showing a skipped version, again.
+        Job::Update(path, record) => {
+            if let Err(error) = update::save(&path, &record) {
                 eprintln!("cellglide-gui: can't save {}: {error}", path.display());
             }
         }

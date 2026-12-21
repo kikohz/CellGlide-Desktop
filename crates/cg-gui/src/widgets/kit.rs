@@ -1,6 +1,6 @@
 //! The page frame, cards, rows and dots, after the Mac's `PageKit.swift`.
 
-use iced::widget::{column, container, row, scrollable, space, text};
+use iced::widget::{center, column, container, opaque, row, scrollable, space, stack, text};
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Theme, font};
 
 pub use cg_ipc::describe::ui::Tone;
@@ -120,6 +120,51 @@ pub fn card_row<'a, M: 'a>(
     row![label.width(Length::Fill), trailing.into()]
         .spacing(12)
         .align_y(Alignment::Center)
+        .into()
+}
+
+/// A dialog over the page: the page dimmed and blocked, the box (at most `max_width` wide) in
+/// the middle.
+pub fn overlay<'a, M: 'a>(
+    page: impl Into<Element<'a, M>>,
+    content: impl Into<Element<'a, M>>,
+    max_width: f32,
+) -> Element<'a, M> {
+    let dialog = container(content)
+        .padding(20)
+        .max_width(max_width)
+        .style(|theme: &Theme| {
+            let palette = theme.extended_palette();
+            container::Style {
+                background: Some(Background::Color(palette.background.base.color)),
+                border: Border {
+                    color: palette.background.base.text.scale_alpha(0.15),
+                    width: 1.0,
+                    radius: 10.0.into(),
+                },
+                ..container::Style::default()
+            }
+        });
+    let backdrop = center(dialog).style(|_: &Theme| container::Style {
+        background: Some(Background::Color(Color::BLACK.scale_alpha(0.3))),
+        ..container::Style::default()
+    });
+    stack![page.into(), opaque(backdrop)].into()
+}
+
+/// Text to copy (an address, a command) in a grey field.
+pub fn field<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(content)
+        .padding([5, 8])
+        .width(Length::Fill)
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(theme.palette().text.scale_alpha(0.06))),
+            border: Border {
+                radius: 6.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
         .into()
 }
 

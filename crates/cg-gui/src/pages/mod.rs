@@ -76,7 +76,7 @@ impl Pages {
         }
     }
 
-    /// Any page but Overview.
+    /// Any page but Overview and About.
     pub fn view<'a>(&'a self, section: Section, ctx: &Ctx<'a>) -> Element<'a, PageMsg> {
         match section {
             Section::SpeedTest => speed::view(&self.speed, ctx).map(PageMsg::Speed),
@@ -87,9 +87,8 @@ impl Pages {
                 diagnostics::view(&self.diagnostics, ctx).map(PageMsg::Diagnostics)
             }
             Section::Settings => settings::view(&self.settings, ctx).map(PageMsg::Settings),
-            Section::About => about::view(&self.about, ctx).map(PageMsg::About),
-            // The app draws Overview itself (`overview::view`).
-            Section::Overview => iced::widget::column![].into(),
+            // The app draws these itself (`overview::view`, `about::view`).
+            Section::Overview | Section::About => iced::widget::column![].into(),
         }
     }
 }

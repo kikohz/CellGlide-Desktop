@@ -1,9 +1,10 @@
 //! The update reminder: the banner on the overview, the tray line, the About line and the
 //! dialog with the install command. Which of them show depends on the phase, on whether the
 //! release is newer than this build, on "skip this version" and on the automatic-check switch.
+//! Shared by both apps; only the dialog's way to upgrade ([`Installer`]) differs.
 
+use super::{Latest, is_newer};
 use cg_i18n::{Lang, current, tr};
-use cg_tools::update::{Latest, is_newer};
 use serde::{Deserialize, Serialize};
 
 /// What the check has found so far.
@@ -42,7 +43,7 @@ pub struct UpdateDialogView {
     pub title: String,
     pub body: String,
     pub note: String,
-    /// The PowerShell line to run again.
+    /// The line that upgrades: PowerShell on Windows, a terminal on Linux.
     pub command: String,
     pub copy: String,
     pub changelog_label: String,
@@ -53,7 +54,42 @@ pub struct UpdateDialogView {
     pub skip: String,
 }
 
-const INSTALL_COMMAND: &str = "irm https://pkg.cellglide.com/install.ps1 | iex";
+/// How this computer upgrades CellGlide, which decides the dialog's words, command and links.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Installer {
+    /// Windows: the install script again.
+    PowerShell,
+    /// Debian / Ubuntu with CellGlide's repository set up.
+    Apt,
+    /// Debian / Ubuntu without it (the deb was installed by hand): the one-step setup, which
+    /// adds the repository and installs the newest version.
+    AptSetup,
+    /// Fedora; the package carries its repository.
+    Dnf,
+}
+
+impl Installer {
+    /// The way this Linux computer upgrades, from the files under `root` (`/`).
+    pub fn detect(root: &std::path::Path) -> Installer {
+        let has = |path: &str| root.join(path).exists();
+        if has("etc/apt/sources.list.d/cellglide.sources") {
+            Installer::Apt
+        } else if has("usr/bin/apt-get") {
+            Installer::AptSetup
+        } else {
+            Installer::Dnf
+        }
+    }
+
+    pub fn command(self) -> &'static str {
+        match self {
+            Installer::PowerShell => "irm https://pkg.cellglide.com/install.ps1 | iex",
+            Installer::Apt => "sudo apt update && sudo apt install cellglide",
+            Installer::AptSetup => "curl -fsSL https://pkg.cellglide.com/setup-apt.sh | sudo sh",
+            Installer::Dnf => "sudo dnf upgrade --refresh cellglide",
+        }
+    }
+}
 
 /// The view, in the current language. An `Available` release that isn't newer than `installed`
 /// counts as current. While a check is out or after one failed, a release already known still
@@ -66,6 +102,7 @@ pub fn update(
     installed: &str,
     skipped: Option<&str>,
     auto: bool,
+    installer: Installer,
 ) -> UpdateView {
     // A check by hand that is still out or failed keeps a release already known (Review Focus 3).
     let newer = match (phase, latest) {
@@ -106,25 +143,33 @@ pub fn update(
         about,
         check_label: tr("update.check", &[]),
         view_label: tr("update.view", &[]),
-        dialog: marked.as_deref().map(|v| dialog(v, installed)),
+        dialog: marked.as_deref().map(|v| dialog(v, installed, installer)),
     }
 }
 
-fn dialog(marked: &str, installed: &str) -> UpdateDialogView {
+fn dialog(marked: &str, installed: &str, installer: Installer) -> UpdateDialogView {
     let site = match current() {
         Lang::ZhCn => "https://cellglide.com/zh",
         Lang::En => "https://cellglide.com",
     };
+    let (body, note, section) = match installer {
+        Installer::PowerShell => ("update.dialog_body", "update.dialog_note", "windows"),
+        Installer::Apt | Installer::AptSetup | Installer::Dnf => (
+            "update.dialog_body_linux",
+            "update.dialog_note_linux",
+            "linux",
+        ),
+    };
     UpdateDialogView {
         title: tr("update.dialog_title", &[("v", marked)]),
-        body: tr("update.dialog_body", &[("installed", installed)]),
-        note: tr("update.dialog_note", &[]),
-        command: INSTALL_COMMAND.into(),
+        body: tr(body, &[("installed", installed)]),
+        note: tr(note, &[]),
+        command: installer.command().into(),
         copy: tr("update.copy", &[]),
         changelog_label: tr("update.changelog", &[]),
-        changelog_url: format!("{site}/changelog/#windows"),
+        changelog_url: format!("{site}/changelog/#{section}"),
         download_label: tr("update.download", &[]),
-        download_url: format!("{site}/download/#windows"),
+        download_url: format!("{site}/download/#{section}"),
         close: tr("update.close", &[]),
         skip: tr("update.skip", &[]),
     }
@@ -133,6 +178,24 @@ fn dialog(marked: &str, installed: &str) -> UpdateDialogView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tests below are about Windows unless they say otherwise.
+    fn update(
+        phase: UpdatePhase,
+        latest: Option<&Latest>,
+        installed: &str,
+        skipped: Option<&str>,
+        auto: bool,
+    ) -> UpdateView {
+        super::update(
+            phase,
+            latest,
+            installed,
+            skipped,
+            auto,
+            Installer::PowerShell,
+        )
+    }
 
     fn lang(lang: Lang) -> std::sync::MutexGuard<'static, ()> {
         let guard = cg_i18n::lock_for_tests();
@@ -299,5 +362,64 @@ mod tests {
         let _guard = lang(Lang::ZhCn);
         let failed = update(UpdatePhase::Failed, None, "1.2.0", None, true);
         assert_eq!(failed.about, "无法检查更新");
+    }
+
+    #[test]
+    fn linux_names_its_package_manager_and_its_own_pages() {
+        let _guard = lang(Lang::En);
+        for (installer, command) in [
+            (
+                Installer::Apt,
+                "sudo apt update && sudo apt install cellglide",
+            ),
+            (
+                Installer::AptSetup,
+                "curl -fsSL https://pkg.cellglide.com/setup-apt.sh | sudo sh",
+            ),
+            (Installer::Dnf, "sudo dnf upgrade --refresh cellglide"),
+        ] {
+            let view = super::update(
+                UpdatePhase::Available,
+                Some(&latest("1.4.0", false)),
+                "1.3.0",
+                None,
+                true,
+                installer,
+            );
+            assert_eq!(view.banner.as_deref(), Some("CellGlide 1.4.0 is available"));
+            let dialog = view.dialog.expect("a dialog");
+            assert_eq!(dialog.command, command);
+            assert!(
+                dialog.body.starts_with("You have 1.3.0."),
+                "{}",
+                dialog.body
+            );
+            for text in [&dialog.body, &dialog.note] {
+                assert!(!text.contains("PowerShell"), "{text}");
+            }
+            assert_eq!(dialog.download_url, "https://cellglide.com/download/#linux");
+            assert_eq!(
+                dialog.changelog_url,
+                "https://cellglide.com/changelog/#linux"
+            );
+        }
+    }
+
+    #[test]
+    fn the_installer_is_read_from_the_system() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(Installer::detect(root.path()), Installer::Dnf);
+        let touch = |path: &str| {
+            let path = root.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        };
+        touch("usr/bin/apt-get");
+        assert_eq!(Installer::detect(root.path()), Installer::AptSetup);
+        touch("etc/apt/sources.list.d/cellglide.sources");
+        assert_eq!(Installer::detect(root.path()), Installer::Apt);
+        // The names the repository setup really uses.
+        let setup = include_str!("../../../../packaging/repo/setup-apt.sh");
+        assert!(setup.contains("/etc/apt/sources.list.d/cellglide.sources"));
     }
 }

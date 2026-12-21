@@ -167,6 +167,14 @@ while read -r u; do
     echo "ok $local_u"
 done <<< "$urls"
 
+step "linux/latest.json: names this version for both architectures"
+curl -fsS "http://127.0.0.1:$PORT/linux/latest.json" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+want = sys.argv[1].replace("~", "-", 1)
+assert d == {"version": want, "x64": {"test_build": False}, "arm64": {"test_build": False}}, d
+' "$("$ROOT/scripts/pkg-version.sh")"
+
 lima_up() { # $1 vm  $2 template
     limactl delete -f "$1" >/dev/null 2>&1 || true
     limactl create --tty=false --name "$1" "template://$2" >/dev/null

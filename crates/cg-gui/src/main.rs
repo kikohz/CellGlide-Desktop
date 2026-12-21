@@ -15,6 +15,8 @@ mod single;
 #[cfg(unix)]
 mod tray;
 #[cfg(unix)]
+mod update;
+#[cfg(unix)]
 mod widgets;
 #[cfg(unix)]
 mod writer;

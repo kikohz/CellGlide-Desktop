@@ -2,8 +2,10 @@
 //! tests assert on it, and `App::run_effect` is the one place that turns it into work.
 
 use crate::pages::speed::SpeedJob;
+use cg_tools::https::Target;
 use cg_tools::prefs::{PrefChange, Prefs};
 use cg_tools::speed::HistoryOp;
+use cg_tools::update::Record;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -28,6 +30,12 @@ pub enum Effect {
     /// `speed::Msg::HistorySaved` with the records the file holds afterwards.
     SpeedHistory(HistoryOp),
     SetAutostart(bool),
+    /// Ask this server for the newest release; the answer comes back as `update::Msg::Checked`.
+    CheckUpdate(Target),
+    /// Write the update reminder's record, off the UI thread.
+    SaveUpdate(PathBuf, Record),
+    /// What the About page's update line asks of the app's update reminder.
+    Update(crate::update::Msg),
     /// Run this speed test in the background; its progress comes back as page messages.
     StartSpeed(SpeedJob),
     /// Run the DNS leak test in the background; `sharing` is the connection's DNS mode, `None`
@@ -77,4 +85,5 @@ pub enum AfterMsg {
     SettingsCopied,
     DiagnosticsCopied,
     AboutCopied,
+    UpdateCopied,
 }

@@ -581,6 +581,8 @@ update:
   dialog_title: "New version: CellGlide %{v}"
   dialog_body: "You have %{installed}. Run the install command again in PowerShell to update; your settings and pairings are kept."
   dialog_note: "Installing briefly disconnects CellGlide."
+  dialog_body_linux: "You have %{installed}. Run this command in a terminal to update; your settings are kept."
+  dialog_note_linux: "Updating briefly disconnects CellGlide. Afterwards, quit CellGlide and open it again to use the new version."
   copy: "Copy"
   changelog: "What’s New"
   download: "Download Page"

@@ -8,6 +8,7 @@ use crate::pages::{
     Ctx, PageMsg, Pages, about, diagnostics, history, leak, map, overview, settings, speed,
 };
 use crate::panel::{self, PanelAction, PanelState};
+use crate::update;
 use crate::widgets::kit::{self, Tone};
 use crate::writer::Writer;
 use cg_i18n::tr;
@@ -38,11 +39,15 @@ pub enum Message {
     TogglePanel,
     /// The panel's window now exists.
     PanelOpened(window::Id),
-    /// Keys nothing else took, while the panel is open; only Esc is used.
+    /// Keys nothing else took, while the panel or the update dialog is open; only Esc is used.
     Key(keyboard::Event),
     /// Show a section, opening the main window if it is closed.
     Navigate(Section),
     Page(PageMsg),
+    /// The update reminder.
+    Update(update::Msg),
+    /// The panel's "New version" line: the main window with the update dialog.
+    ShowUpdate,
     /// Once a second while a window or the panel is open.
     Tick(Instant),
     /// Focus changes, close requests and closes; nothing else (not every redraw).
@@ -74,6 +79,7 @@ pub struct App {
     prefs: Prefs,
     prefs_path: PathBuf,
     pages: Pages,
+    update: update::State,
     /// Wall-clock time as of the last tick, for pages that show ages and durations.
     now: Timestamp,
     /// Stops the speed test that is running.
@@ -208,6 +214,7 @@ impl App {
         app.pages.settings = settings::State::new(
             autostart::current(&config_home).map_err(|error| error.to_string()),
         );
+        app.update = update::State::load(&config_home);
         app.config_home = config_home;
         app.pages.speed = speed::State::new(history_path);
         (app, task)
@@ -223,6 +230,11 @@ impl App {
 
     pub fn command_error(&self) -> Option<&str> {
         self.command_error.as_deref()
+    }
+
+    /// The update reminder as it shows now.
+    pub fn update_view(&self) -> cg_tools::update::UpdateView {
+        self.update.view(self.prefs.check_updates)
     }
 
     pub fn now(&self) -> Timestamp {
@@ -400,6 +412,9 @@ impl App {
                 key: keyboard::Key::Named(keyboard::key::Named::Escape),
                 ..
             }) => {
+                if !self.panel.is_open() {
+                    return self.update(Message::Update(update::Msg::Close));
+                }
                 let action = self.panel.on_escape();
                 return self.panel_action(action);
             }
@@ -417,6 +432,18 @@ impl App {
                 let effect = self.pages.update(message, &ctx);
                 return self.run_effect(effect);
             }
+            Message::Update(message) => {
+                if message.is_press() {
+                    // Using the window means it is wanted.
+                    self.auto_opened = false;
+                }
+                let effect = self.update.update(message, self.prefs.check_updates);
+                return self.run_effect(effect);
+            }
+            Message::ShowUpdate => {
+                let show = self.update(Message::Update(update::Msg::Open));
+                return Task::batch([show, self.update(Message::OpenWindow(None))]);
+            }
             Message::Tick(instant) => {
                 self.now = Timestamp::now();
                 let action = self.panel.on_tick(instant);
@@ -427,6 +454,7 @@ impl App {
                 if self.window == Some(id) {
                     self.window = None;
                     self.auto_opened = false;
+                    let _ = self.update.update(update::Msg::Close, false);
                     // Without a tray there is no way to bring the window back.
                     if !self.tray_up {
                         return iced::exit();
@@ -445,6 +473,9 @@ impl App {
             }
             Message::After(AfterMsg::AboutCopied) => {
                 return self.update(Message::Page(PageMsg::About(about::Msg::CopiedEnd)));
+            }
+            Message::After(AfterMsg::UpdateCopied) => {
+                return self.update(Message::Update(update::Msg::CopiedEnd));
             }
             Message::After(AfterMsg::SettingsCopied) => {
                 return self.update(Message::Page(PageMsg::Settings(settings::Msg::CopiedEnd)));
@@ -536,6 +567,15 @@ impl App {
             // Handed to the writer thread, which does the I/O one job at a time, in order.
             Effect::SavePrefs(prefs) => {
                 self.writer.save_prefs(self.prefs_path.clone(), prefs);
+                Task::none()
+            }
+            Effect::Update(message) => self.update(Message::Update(message)),
+            Effect::CheckUpdate(target) => Task::perform(
+                async move { cg_tools::update::fetch(&target, cg_tools::update::LINUX_MANIFEST).await },
+                |found| Message::Update(update::Msg::Checked(found)),
+            ),
+            Effect::SaveUpdate(path, record) => {
+                self.writer.save_update(path, record);
                 Task::none()
             }
             Effect::SpeedHistory(op) => {
@@ -631,7 +671,10 @@ impl App {
                 command_error: self.command_error.as_deref(),
                 command_pending: self.command_pending(),
                 now: self.now,
+                update: self.update_view(),
             }),
+            Section::About => about::view(&self.pages.about, self.update_view())
+                .map(|m| Message::Page(PageMsg::About(m))),
             section => {
                 let ctx = Ctx {
                     snapshot: self.snapshot.as_ref(),
@@ -641,7 +684,8 @@ impl App {
                 self.pages.view(section, &ctx).map(Message::Page)
             }
         };
-        row![self.sidebar(), rule::vertical(1), content].into()
+        let page = row![self.sidebar(), rule::vertical(1), content].into();
+        self.update.over(page, Message::Update)
     }
 
     fn sidebar(&self) -> Element<'_, Message> {
@@ -720,11 +764,12 @@ impl App {
             // Empty unless this process owns the session-bus name (Linux).
             Subscription::run(crate::single::activations),
             iced::event::listen_with(window_message),
+            iced::time::every(update::LOOK).map(|t| Message::Update(update::Msg::Look(t))),
         ];
         if self.window.is_some() || self.panel.is_open() {
             subscriptions.push(iced::time::every(Duration::from_secs(1)).map(Message::Tick));
         }
-        if self.panel.is_open() {
+        if self.panel.is_open() || (self.window.is_some() && self.update.is_open()) {
             subscriptions.push(keyboard::listen().map(Message::Key));
         }
         if self.window.is_some() && self.section == Section::SpeedTest {
@@ -1157,6 +1202,45 @@ mod tests {
             .units(),
             1
         );
+    }
+
+    /// The panel's line opens the window with the dialog; Esc and closing the window close it.
+    #[test]
+    fn the_update_dialog_opens_from_the_panel_and_closes() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = App {
+            tray_up: true,
+            update: update::State::load(home.path()),
+            ..App::default()
+        };
+        let newer = cg_tools::update::Latest {
+            version: "99.0.0".into(),
+            test_build: false,
+        };
+        let _ = app.update(Message::Update(update::Msg::Checked(Some(newer))));
+        assert!(app.update_view().tray.is_some());
+        app.writer.flush();
+        assert!(home.path().join("cellglide/update.json").exists());
+        let _ = app.update(Message::ShowUpdate);
+        let window = app.window.expect("the main window");
+        assert!(app.update.is_open());
+        let _ = app.view(window);
+        let _ = app.update(Message::Key(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            modified_key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Escape),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        }));
+        assert!(!app.update.is_open());
+        let _ = app.update(Message::ShowUpdate);
+        let _ = app.update(closed(window));
+        assert!(!app.update.is_open());
+        // The switch turns the reminders off at once.
+        let _ = app.run_effect(Effect::Prefs(PrefChange::CheckUpdates(false)));
+        assert!(app.update_view().tray.is_none());
     }
 
     #[test]

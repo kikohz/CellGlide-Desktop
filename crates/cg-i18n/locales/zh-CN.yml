@@ -580,6 +580,8 @@ update:
   dialog_title: "有新版本：CellGlide %{v}"
   dialog_body: "当前版本 %{installed}。在 PowerShell 中重新运行安装命令即可升级，设置和配对都会保留。"
   dialog_note: "安装时会暂时断开当前连接。"
+  dialog_body_linux: "当前版本 %{installed}。在终端中运行下面的命令即可升级，设置会保留。"
+  dialog_note_linux: "升级时会暂时断开当前连接。升级后请退出 CellGlide 再重新打开，才会用上新版本。"
   copy: "复制"
   changelog: "查看更新内容"
   download: "打开下载页"

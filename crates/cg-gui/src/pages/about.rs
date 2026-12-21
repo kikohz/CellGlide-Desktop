@@ -4,9 +4,11 @@
 
 use super::Ctx;
 use crate::effect::{AfterMsg, Effect};
+use crate::update as reminder;
 use crate::widgets::kit::{self, SEMIBOLD};
 use crate::widgets::pager::{self, Pager};
 use cg_i18n::tr;
+use cg_tools::update::{UpdatePhase, UpdateView};
 use iced::widget::{button, column, container, image, row, rule, text};
 use iced::{Alignment, Element, Length};
 use std::time::Duration;
@@ -45,6 +47,8 @@ pub enum Msg {
     HideLicenses,
     PrevPage,
     NextPage,
+    /// The update line: check, or show the release found.
+    Update(reminder::Msg),
     Quit,
 }
 
@@ -82,11 +86,33 @@ pub fn update(state: &mut State, message: Msg, _ctx: &Ctx) -> Effect {
             }
             Effect::None
         }
+        Msg::Update(message) => Effect::Update(message),
         Msg::Quit => Effect::Quit,
     }
 }
 
-fn header<'a>(state: &State) -> Element<'a, Msg> {
+/// What the last check found (a newer release opens its dialog), and "Check for Updates".
+fn update_line<'a>(update: UpdateView) -> Element<'a, Msg> {
+    let mut check = button(text(update.check_label).size(12))
+        .padding([2, 8])
+        .style(button::secondary);
+    if update.phase != UpdatePhase::Checking {
+        check = check.on_press(Msg::Update(reminder::Msg::Check));
+    }
+    let mut line = row![].spacing(8).align_y(Alignment::Center);
+    if update.dialog.is_some() {
+        line = line.push(
+            button(text(update.about).size(13))
+                .padding([2, 8])
+                .on_press(Msg::Update(reminder::Msg::Open)),
+        );
+    } else if !update.about.is_empty() {
+        line = line.push(kit::secondary(update.about).size(13));
+    }
+    line.push(check).into()
+}
+
+fn header<'a>(state: &State, update: UpdateView) -> Element<'a, Msg> {
     let icon = image(image::Handle::from_rgba(ICON_SIDE, ICON_SIDE, ICON_RGBA))
         .width(88)
         .height(88);
@@ -106,11 +132,16 @@ fn header<'a>(state: &State) -> Element<'a, Msg> {
     ]
     .spacing(8)
     .align_y(Alignment::Center);
-    column![icon, text("CellGlide").size(20).font(SEMIBOLD), version,]
-        .spacing(6)
-        .align_x(Alignment::Center)
-        .width(Length::Fill)
-        .into()
+    column![
+        icon,
+        text("CellGlide").size(20).font(SEMIBOLD),
+        version,
+        update_line(update)
+    ]
+    .spacing(6)
+    .align_x(Alignment::Center)
+    .width(Length::Fill)
+    .into()
 }
 
 fn channel<'a>() -> Element<'a, Msg> {
@@ -147,12 +178,13 @@ fn licenses<'a>(state: &'a State) -> Element<'a, Msg> {
     }
 }
 
-pub fn view<'a>(state: &'a State, _ctx: &Ctx<'a>) -> Element<'a, Msg> {
+/// Drawn by the app itself, which holds the update reminder.
+pub fn view(state: &State, update: UpdateView) -> Element<'_, Msg> {
     let quit = container(button(text(tr("about.quit", &[])).size(13)).on_press(Msg::Quit))
         .center_x(Length::Fill);
     kit::page(
         tr("nav.about", &[]),
-        column![header(state), channel(), licenses(state), quit].spacing(14),
+        column![header(state, update), channel(), licenses(state), quit].spacing(14),
     )
 }
 
@@ -298,9 +330,9 @@ mod tests {
             ] {
                 let ctx = Ctx::for_test(snapshot);
                 let mut state = State::default();
-                let _ = view(&state, &ctx);
+                let _ = view(&state, reminder::State::default().view(true));
                 update(&mut state, Msg::ShowLicenses, &ctx);
-                let _ = view(&state, &ctx);
+                let _ = view(&state, reminder::State::default().view(true));
             }
         }
         assert_eq!(

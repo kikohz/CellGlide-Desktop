@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Writes the download data the website reads (release-linux.json) to stdout.
+"""Writes the download data the website reads (release-linux.json) to stdout; with --latest, the
+manifest the app's update reminder reads (/linux/latest.json) instead.
 
-Usage: release-linux-json.py --root <repo root> --pkgver <pkgver> --date <YYYY-MM-DD> [--base URL] [--signed DIR]
+Usage: release-linux-json.py --root <repo root> --pkgver <pkgver> --date <YYYY-MM-DD> [--base URL] [--signed DIR] [--latest]
 
 The debs come from dist/<pkgver>/ (checked against SHA256SUMS.<arch>); the rpms come from the
 signed copies in <signed>/<pkgver>/ (default <root>/signed.noindex), because those are the bytes that get published.
@@ -81,6 +82,13 @@ def build(root: Path, pkgver: str, date: str, base: str, signed_dir: Optional[Pa
     return {"version": pkgver.replace("~", "-", 1), "date": date, "files": files}
 
 
+def latest(data: dict) -> dict:
+    """What the app reads (cg_tools::update::parse): the version, and an entry per architecture."""
+    arches = {"amd64": "x64", "arm64": "arm64"}
+    entries = {arches[f["arch"]]: {"test_build": False} for f in data["files"] if f["kind"] == "deb"}
+    return {"version": data["version"], **entries}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", required=True, type=Path)
@@ -88,12 +96,15 @@ def main() -> int:
     ap.add_argument("--date", required=True)
     ap.add_argument("--base", default=DEFAULT_BASE)
     ap.add_argument("--signed", type=Path, help="directory holding <pkgver>/ with the signed rpms (default <root>/signed.noindex)")
+    ap.add_argument("--latest", action="store_true", help="write the app's /linux/latest.json instead")
     args = ap.parse_args()
     try:
         data = build(args.root, args.pkgver, args.date, args.base, args.signed)
     except ReleaseDataError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    if args.latest:
+        data = latest(data)
     sys.stdout.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return 0
 

@@ -13,7 +13,6 @@ mod history;
 mod leak;
 mod overview;
 mod speed;
-mod update;
 mod wireless;
 
 pub use apple::{AppleDevicesView, AppleWord, apple_devices, word as apple_word};
@@ -30,12 +29,13 @@ pub use cg_tools::map::{
     ExitRowView, GlobeData, GlobeExit, GlobePlace, MapPhase, MapView, PlaceRowView,
 };
 pub(crate) use cg_tools::map::{Located, MapState, map};
+// So is the update reminder.
+pub use cg_tools::update::{UpdateDialogView, UpdatePhase, UpdateView, update};
 pub use overview::{
     BatteryView, HealthRowView, HeatView, OverviewView, PhoneCardView, SettingsView, overview,
 };
 pub use speed::{SpeedDialog, SpeedLegView, SpeedRecordView, SpeedView, StageView};
 pub(crate) use speed::{SpeedLeg, SpeedPage, speed};
-pub use update::{UpdateDialogView, UpdatePhase, UpdateView, update};
 pub use wireless::{
     PairedPhoneView, WirelessInfoView, WirelessPhase, WirelessSettingsView, WirelessView,
     wireless_info, wireless_phase,

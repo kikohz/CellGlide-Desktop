@@ -628,6 +628,8 @@ pub const KEYS: &[&str] = &[
     "update.dialog_title",
     "update.dialog_body",
     "update.dialog_note",
+    "update.dialog_body_linux",
+    "update.dialog_note_linux",
     "update.copy",
     "update.changelog",
     "update.download",

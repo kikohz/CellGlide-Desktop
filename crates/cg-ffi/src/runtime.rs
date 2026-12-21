@@ -48,7 +48,7 @@ pub struct Config {
     /// How often views are recomputed and the uplink looked up again; production 5 s.
     pub tick: Duration,
     /// Where the update reminder reads `/windows/latest.json`; production `pkg.cellglide.com` over
-    /// TLS, or a loopback server named by `CELLGLIDE_UPDATE_BASE` (see `update::update_target`).
+    /// TLS, or a loopback server named by `CELLGLIDE_UPDATE_BASE` (see `cg_tools::update::update_target`).
     pub update_target: Target,
     /// The record of the last check (`update.json`); tests use a temporary directory.
     pub update_record: PathBuf,
@@ -81,7 +81,7 @@ impl Config {
             resolve: cg_tools::dns_leak::system_resolve,
             retry: Duration::from_secs(2),
             tick: Duration::from_secs(5),
-            update_target: crate::update::update_target(
+            update_target: cg_tools::update::update_target(
                 std::env::var("CELLGLIDE_UPDATE_BASE").ok().as_deref(),
             ),
             update_record: cg_tools::update::record_path(),

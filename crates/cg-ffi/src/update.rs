@@ -11,50 +11,15 @@ use crate::api::{Event, ReplyResult, ReplyValue};
 use crate::runtime::{Context, panic_message};
 use crate::views::{self, UpdatePhase, UpdateView};
 use cg_i18n::tr;
-use cg_tools::https::{Target, get_limited};
-use cg_tools::update::{Latest, MANIFEST_PATH, Record, is_newer, parse, this_arch, wait};
+use cg_tools::update::{Installer, Record, WINDOWS_MANIFEST, fetch, is_newer, wait};
 use futures::FutureExt;
 use std::future::Future;
 use std::io;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
-
-/// latest.json is a few lines.
-const MANIFEST_LIMIT: usize = 64 * 1024;
-const MANIFEST_TIMEOUT: Duration = Duration::from_secs(15);
-
-/// Where the manifest comes from: `pkg.cellglide.com` over TLS, unless `over` (the variable
-/// `CELLGLIDE_UPDATE_BASE`, which release builds read too, for acceptance against a local fake)
-/// is exactly `http://127.0.0.1:<port>` or `http://localhost:<port>`, with at most a trailing
-/// `/`. Anything else is ignored.
-pub(crate) fn update_target(over: Option<&str>) -> Target {
-    over.and_then(loopback).unwrap_or_else(|| Target {
-        host: "pkg.cellglide.com".into(),
-        port: 443,
-        tls: true,
-    })
-}
-
-fn loopback(url: &str) -> Option<Target> {
-    let authority = url.strip_prefix("http://")?;
-    let authority = authority.strip_suffix('/').unwrap_or(authority);
-    let (host, port) = authority.split_once(':')?;
-    if host != "127.0.0.1" && host != "localhost" {
-        return None;
-    }
-    if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let port = port.parse::<u16>().ok().filter(|port| *port != 0)?;
-    Some(Target {
-        host: host.into(),
-        port,
-        tls: false,
-    })
-}
 
 /// What the reminder knows, and its automatic checks once watched.
 pub(crate) struct UpdateState {
@@ -109,6 +74,7 @@ pub(crate) fn changed(context: &Context) -> UpdateView {
         &context.config.installed_version,
         inner.record.skipped.as_deref(),
         auto,
+        Installer::PowerShell,
     );
     context.events.emit(Event::Update {
         view: Box::new(view.clone()),
@@ -210,7 +176,7 @@ pub(crate) async fn skip(context: &Context, version: String) -> ReplyResult {
 /// One check. On success the state and `update.json` hold what it found; on failure nothing
 /// changes. Sends nothing.
 async fn check(context: &Context) -> bool {
-    let Some(latest) = fetch(&context.config.update_target).await else {
+    let Some(latest) = fetch(&context.config.update_target, WINDOWS_MANIFEST).await else {
         return false;
     };
     {
@@ -226,24 +192,6 @@ async fn check(context: &Context) -> bool {
     // Not being able to write it only means asking again sooner next start.
     let _ = save(context).await;
     true
-}
-
-/// The release for this machine; `None` unless the server answers 200 with a manifest that has
-/// this architecture.
-async fn fetch(target: &Target) -> Option<Latest> {
-    let user_agent = cg_ipc::user_agent();
-    match get_limited(
-        target,
-        MANIFEST_PATH,
-        &user_agent,
-        MANIFEST_TIMEOUT,
-        MANIFEST_LIMIT,
-    )
-    .await
-    {
-        Ok((200, body)) => parse(&body, this_arch()),
-        _ => None,
-    }
 }
 
 /// Writes the state's record as it is when the write starts, off the async workers.
@@ -276,6 +224,7 @@ mod tests {
     use super::*;
     use crate::api::Command;
     use crate::runtime::{Config, Runtime};
+    use cg_tools::https::Target;
     use cg_tools::prefs::Prefs;
     use cg_tools::update::Latest;
     use std::collections::VecDeque;
@@ -844,47 +793,5 @@ mod tests {
         assert_eq!(last.banner.as_deref(), Some("CellGlide 1.3.0 已发布"));
         assert!(h.fake.asked().is_empty());
         cg_i18n::set(cg_i18n::Lang::En);
-    }
-
-    #[test]
-    fn update_target_accepts_only_loopback() {
-        let production = Target {
-            host: "pkg.cellglide.com".into(),
-            port: 443,
-            tls: true,
-        };
-        assert_eq!(
-            update_target(Some("http://127.0.0.1:8765")),
-            Target {
-                host: "127.0.0.1".into(),
-                port: 8765,
-                tls: false,
-            }
-        );
-        assert_eq!(
-            update_target(Some("http://localhost:8765/")),
-            Target {
-                host: "localhost".into(),
-                port: 8765,
-                tls: false,
-            }
-        );
-        for other in [
-            None,
-            Some(""),
-            Some("https://evil.example"),
-            Some("http://10.0.0.1:80"),
-            Some("http://127.0.0.1:0"),
-            Some("http://127.0.0.1"),
-            Some("http://127.0.0.1:"),
-            Some("http://127.0.0.1:+80"),
-            Some("http://127.0.0.1:80/windows"),
-            Some("https://127.0.0.1:8765"),
-            Some("http://127.0.0.1.evil.com:80"),
-            Some("http://user@127.0.0.1:80"),
-            Some("junk"),
-        ] {
-            assert_eq!(update_target(other), production, "{other:?}");
-        }
     }
 }

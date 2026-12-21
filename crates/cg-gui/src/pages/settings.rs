@@ -13,8 +13,8 @@ use cg_ipc::describe::ui::{
 };
 use cg_ipc::{Check, PhoneChoice, Request, Snapshot};
 use cg_tools::prefs::PrefChange;
-use iced::widget::{button, column, container, pick_list, row, rule, text, toggler};
-use iced::{Alignment, Background, Border, Element, Font, Length, Theme};
+use iced::widget::{button, column, pick_list, row, rule, text, toggler};
+use iced::{Alignment, Element, Font};
 use std::time::Duration;
 
 /// Changes of one control sent to the service and not answered yet, and the last refusal.
@@ -106,6 +106,7 @@ pub enum Msg {
     /// The autostart file was written (or not) and read back: what it says now.
     AutostartDone(Result<bool, String>),
     OpenOnPlug(bool),
+    CheckUpdates(bool),
     CopyProxy,
     /// "Copied" turns back into "Copy".
     CopiedEnd,
@@ -154,6 +155,7 @@ pub fn update(state: &mut State, message: Msg, ctx: &Ctx) -> Effect {
             Effect::None
         }
         Msg::OpenOnPlug(on) => Effect::Prefs(PrefChange::OpenOnPlug(on)),
+        Msg::CheckUpdates(on) => Effect::Prefs(PrefChange::CheckUpdates(on)),
         Msg::CopyProxy => {
             let Some(address) = ctx.snapshot.and_then(Snapshot::proxy_address) else {
                 return Effect::None;
@@ -264,11 +266,19 @@ fn startup_card<'a>(state: &State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
     if let Some(error) = &state.autostart_error {
         body = body.push(text(error.clone()).size(12).color(Tone::Red.color()));
     }
-    body = body.push(rule::horizontal(1)).push(kit::card_row(
-        tr("settings.open_on_plug", &[]),
-        Some(tr("settings.open_on_plug_note", &[])),
-        switch(ctx.prefs.open_on_plug, Msg::OpenOnPlug),
-    ));
+    body = body
+        .push(rule::horizontal(1))
+        .push(kit::card_row(
+            tr("settings.open_on_plug", &[]),
+            Some(tr("settings.open_on_plug_note", &[])),
+            switch(ctx.prefs.open_on_plug, Msg::OpenOnPlug),
+        ))
+        .push(rule::horizontal(1))
+        .push(kit::card_row(
+            tr("settings.check_updates", &[]),
+            Some(tr("settings.check_updates_note", &[])),
+            switch(ctx.prefs.check_updates, Msg::CheckUpdates),
+        ));
     kit::card(None, body)
 }
 
@@ -290,17 +300,7 @@ fn advanced<'a>(state: &State, ctx: &Ctx<'a>) -> Element<'a, Msg> {
     if address.is_some() {
         copy = copy.on_press(Msg::CopyProxy);
     }
-    let field = container(shown)
-        .padding([5, 8])
-        .width(Length::Fill)
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().text.scale_alpha(0.06))),
-            border: Border {
-                radius: 6.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
+    let field = kit::field(shown);
     let proxy = column![
         kit::card_row::<Msg>(
             tr("settings.proxy", &[]),
@@ -411,6 +411,10 @@ mod tests {
         assert_eq!(
             update(&mut state, Msg::OpenOnPlug(true), &ctx),
             Effect::Prefs(PrefChange::OpenOnPlug(true))
+        );
+        assert_eq!(
+            update(&mut state, Msg::CheckUpdates(false), &ctx),
+            Effect::Prefs(PrefChange::CheckUpdates(false))
         );
         assert_eq!(
             update(&mut state, Msg::LaunchAtLogin(false), &ctx),
