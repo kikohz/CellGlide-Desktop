@@ -34,6 +34,7 @@ fn main() -> iced::Result {
     iced::daemon(app::App::boot, app::App::update, app::App::view)
         .title(app::App::title)
         .subscription(app::App::subscription)
+        .default_font(widgets::kit::FONT)
         .run()
 }
 

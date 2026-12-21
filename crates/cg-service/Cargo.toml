@@ -67,7 +67,7 @@ copyright = "2026 CellGlide"
 section = "net"
 priority = "optional"
 depends = "$auto, usbmuxd, iproute2"
-recommends = "polkitd | policykit-1"
+recommends = "polkitd | policykit-1, fonts-noto-cjk"
 suggests = "systemd-resolved"
 extended-description = """\
 CellGlide lets this computer use an iPhone's cellular network over a USB cable. \
@@ -131,6 +131,8 @@ iproute = "*"
 
 [package.metadata.generate-rpm.recommends]
 polkit = "*"
+# The GUI's font (Noto Sans CJK SC), by the capability Fedora's font packages provide.
+"font(notosanscjksc)" = "*"
 
 [package.metadata.generate-rpm.suggests]
 systemd-resolved = "*"

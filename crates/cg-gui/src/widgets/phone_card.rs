@@ -10,7 +10,7 @@ use cg_ipc::describe::ui::{Speeds, speeds};
 use cg_ipc::describe::{self, BatteryBadge};
 use cg_ipc::phone::PhoneCard;
 use iced::widget::{column, container, row, rule, space, text};
-use iced::{Alignment, Background, Border, Color, Element, Font, Length, Theme};
+use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 
 /// The main window's layout: bigger speed, a wider trail, a rule between the blocks.
 pub fn full<'a, M: 'a>(card: &'a PhoneCard) -> Element<'a, M> {
@@ -135,10 +135,7 @@ fn radio_tag<'a, M: 'a>(radio: String, alpha: f32) -> Element<'a, M> {
     container(
         text(radio)
             .size(11)
-            .font(Font {
-                weight: iced::font::Weight::Medium,
-                ..Font::DEFAULT
-            })
+            .font(super::kit::MEDIUM)
             .style(move |theme: &Theme| text::Style {
                 color: Some(theme.palette().primary.scale_alpha(alpha)),
             }),

@@ -24,9 +24,22 @@ impl ToneColor for Tone {
     }
 }
 
+/// The interface font: Noto Sans CJK SC (Source Han Sans, SIL OFL 1.1) draws Chinese and
+/// Latin text alike, in every weight the app uses (Regular and Bold ship by default with
+/// Ubuntu's and Fedora's desktops; the packages recommend it). Named rather than left to
+/// iced's default, Fira Sans, which has no Chinese and no bold: each run of text then fell
+/// back to a different system font (a serif for bold Chinese, another sans for bold Latin).
+/// Every font in the app is this family with a weight, never iced's default font.
+pub const FONT: Font = Font::with_name("Noto Sans CJK SC");
+
 pub const SEMIBOLD: Font = Font {
     weight: font::Weight::Semibold,
-    ..Font::DEFAULT
+    ..FONT
+};
+
+pub const MEDIUM: Font = Font {
+    weight: font::Weight::Medium,
+    ..FONT
 };
 
 /// The colour of secondary text in this theme.
@@ -124,4 +137,38 @@ pub fn dot<'a, M: 'a>(tone: Tone, size: f32) -> Element<'a, M> {
             ..container::Style::default()
         })
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_font_is_the_interface_family() {
+        assert_eq!(FONT.family, font::Family::Name("Noto Sans CJK SC"));
+        assert_eq!(SEMIBOLD.family, FONT.family);
+        assert_eq!(MEDIUM.family, FONT.family);
+        // A font built from iced's default font falls back to whatever the system calls sans-serif.
+        fn scan(dir: &std::path::Path) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    scan(&path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let source = std::fs::read_to_string(&path).unwrap();
+                    let needle = ["Font::", "DEFAULT"].concat();
+                    assert!(
+                        !source.contains(&needle),
+                        "{} uses {needle}",
+                        path.display()
+                    );
+                }
+            }
+        }
+        scan(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+        // The packages recommend the font: Debian/Ubuntu by package, Fedora by capability.
+        let manifest = include_str!("../../../cg-service/Cargo.toml");
+        assert!(manifest.contains("fonts-noto-cjk"));
+        assert!(manifest.contains("\"font(notosanscjksc)\" = \"*\""));
+    }
 }
