@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(view.phase, UpdatePhase::Current);
         assert_eq!(view.dialog, None);
         assert_eq!(view.banner, None);
-        assert_eq!(view.about, "You’re up to date");
+        assert_eq!(view.about, "You're up to date");
     }
 
     /// Review Focus 3: a check by hand that fails (or is still out) doesn't take away a release
@@ -327,7 +327,7 @@ mod tests {
     fn failed_and_checking_keep_a_known_release() {
         let _guard = lang(Lang::En);
         for (phase, about) in [
-            (UpdatePhase::Failed, "Couldn’t check for updates"),
+            (UpdatePhase::Failed, "Couldn't check for updates"),
             (UpdatePhase::Checking, "Checking for updates…"),
         ] {
             let view = update(phase, Some(&latest("1.3.0", false)), "1.2.0", None, true);
@@ -349,7 +349,7 @@ mod tests {
     fn failed_and_checking_texts() {
         let _guard = lang(Lang::En);
         let failed = update(UpdatePhase::Failed, None, "1.2.0", None, true);
-        assert_eq!(failed.about, "Couldn’t check for updates");
+        assert_eq!(failed.about, "Couldn't check for updates");
         assert_eq!(
             (failed.banner, failed.tray, failed.dialog),
             (None, None, None)

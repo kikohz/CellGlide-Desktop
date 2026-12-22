@@ -705,7 +705,7 @@ mod tests {
         assert!(text.contains("  Cloudflare, Inc. \u{b7} Virginia, US \u{b7} 6 queries\n    172.64.216.24, 172.64.216.25\n"));
         assert!(text.contains("  Unknown network \u{b7} 3 queries\n    2a06:98c0:3600::103\n"));
         assert!(text.contains("one network can show several IPs"));
-        assert!(text.contains("Cloudflare, Inc. tells websites’ DNS servers"));
+        assert!(text.contains("Cloudflare, Inc. tells websites' DNS servers"));
         assert!(!text.contains("! "));
         // No resolvers: just the exit.
         let none = format_report(&report(Some(7018), &[], None), Lang::ZhCn);

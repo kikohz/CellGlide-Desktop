@@ -14,7 +14,7 @@
       "note": "Installing briefly disconnects CellGlide.",
       "command": "irm https://pkg.cellglide.com/install.ps1 | iex",
       "copy": "Copy",
-      "changelog_label": "What’s New",
+      "changelog_label": "What's New",
       "changelog_url": "https://cellglide.com/changelog/#windows",
       "download_label": "Download Page",
       "download_url": "https://cellglide.com/download/#windows",

@@ -30,7 +30,7 @@
           "ecs": false
         }
       ],
-      "subnet": "Quad9 tells websites’ DNS servers which network block you’re on, which reveals your rough location."
+      "subnet": "Quad9 tells websites' DNS servers which network block you're on, which reveals your rough location."
     },
     "error": null
   }

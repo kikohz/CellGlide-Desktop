@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(
             v.message.as_deref(),
             Some(
-                "Couldn’t download location data. Connect to the internet and open the map again."
+                "Couldn't download location data. Connect to the internet and open the map again."
             )
         );
         assert_eq!(v.retry.as_deref(), Some("Try Again"));

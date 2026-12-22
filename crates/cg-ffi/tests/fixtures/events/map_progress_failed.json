@@ -15,7 +15,7 @@
     "rows": [],
     "idle_note": null,
     "since_note": null,
-    "message": "Couldn’t download location data. Connect to the internet and open the map again.",
+    "message": "Couldn't download location data. Connect to the internet and open the map again.",
     "detail": null,
     "retry": "Try Again",
     "credit": "IP Geolocation by DB-IP",

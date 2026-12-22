@@ -652,6 +652,16 @@ mod tests {
         names
     }
 
+    /// The Linux app draws English in a Chinese typeface too (Noto Sans CJK SC), where a curly
+    /// apostrophe is as wide as a Chinese character: "Couldn’ t".
+    #[test]
+    fn english_uses_straight_apostrophes() {
+        for key in KEYS {
+            let text = rust_i18n::t!(*key, locale = Lang::En.code());
+            assert!(!text.contains(['’', '‘']), "{key}: {text}");
+        }
+    }
+
     #[test]
     fn every_key_exists_in_both_languages_with_the_same_placeholders() {
         for key in KEYS {

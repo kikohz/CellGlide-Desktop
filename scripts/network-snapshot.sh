@@ -18,6 +18,8 @@ resolvectl dns 2>/dev/null | grep -v "($EXCLUDE)" | awk -v own="$own" '
     { print }' || true
 echo "## resolvectl domain"; resolvectl domain 2>/dev/null | grep -v "($EXCLUDE)" || true
 echo "## routes v4"; ip -4 route show table all | grep -v "dev $EXCLUDE" | grep -vE "realm 198( |$)" || true
-echo "## routes v6"; ip -6 route show table all | grep -v "dev $EXCLUDE" | grep -v "^local\|^multicast\|^ff00::/8" || true
+# A route learnt from router advertisements counts down its lifetime; that is not a change.
+echo "## routes v6"; ip -6 route show table all | grep -v "dev $EXCLUDE" | grep -v "^local\|^multicast\|^ff00::/8" \
+    | sed -E 's/ expires [0-9]+sec//' || true
 echo "## resolv.conf"; sha256sum /etc/resolv.conf "$(readlink -f /etc/resolv.conf)" 2>/dev/null || true
 echo "## NetworkManager"; sha256sum /etc/NetworkManager/system-connections/* 2>/dev/null || true
