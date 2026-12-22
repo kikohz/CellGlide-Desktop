@@ -46,8 +46,10 @@ check_a() { # $1 = label
     echo "CHECK a ($1): polkit=$(pkaction --version 2>/dev/null || echo absent) resolved=$(systemctl is-active systemd-resolved 2>&1 || true)"
     ip link add cgtest0 type dummy && ip link set cgtest0 up
     idx=$(cat /sys/class/net/cgtest0/ifindex)
+    # stdin from /dev/null: --pipe hands it over D-Bus, and Fedora 44's SELinux policy doesn't let
+    # dbus-broker take the ssh session's pipe ("Connection reset by peer").
     if out=$(systemd-run --quiet --wait --pipe --collect -p User=cellglide \
-        busctl call $BUS SetLinkDNSEx 'ia(iayqs)' "$idx" 1 2 4 127 0 0 1 1053 "" 2>&1); then
+        busctl call $BUS SetLinkDNSEx 'ia(iayqs)' "$idx" 1 2 4 127 0 0 1 1053 "" </dev/null 2>&1); then
         echo "CHECK a ($1): allowed"; ok=1
     else
         echo "CHECK a ($1): denied or failed: $out"; ok=0

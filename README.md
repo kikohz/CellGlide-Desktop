@@ -25,10 +25,10 @@ Debian does not ship systemd-resolved by default. Without it CellGlide cannot ma
 ### Fedora
 
 ```bash
-sudo dnf install https://pkg.cellglide.com/rpm/x86_64/cellglide-1.0.0-1.x86_64.rpm
+sudo dnf install https://pkg.cellglide.com/rpm/x86_64/cellglide-1.3.0-1.x86_64.rpm
 ```
 
-The package carries `cellglide.repo` and the signing key, so `dnf upgrade` keeps it current. The first time you install or `dnf upgrade` through the repository, dnf asks whether to import the CellGlide signing key (fingerprint `71082C14C8979B6C13E1B1D728A16C8C0A0D2A98`); check it and accept. On arm64 use `rpm/aarch64/cellglide-1.0.0-1.aarch64.rpm`. Alternatively write `cellglide.repo` and fetch `RPM-GPG-KEY-cellglide` as shown above, then `sudo dnf install cellglide`. Fedora ships systemd-resolved as a separate package; without it CellGlide cannot manage DNS, so `sudo dnf install systemd-resolved`, and `sudo systemctl enable --now systemd-resolved` only if it is installed but not running.
+The package carries `cellglide.repo` and the signing key, so `dnf upgrade` keeps it current. The first time you install or `dnf upgrade` through the repository, dnf asks whether to import the CellGlide signing key (fingerprint `71082C14C8979B6C13E1B1D728A16C8C0A0D2A98`); check it and accept. On arm64 use `rpm/aarch64/cellglide-1.3.0-1.aarch64.rpm`. Alternatively write `cellglide.repo` and fetch `RPM-GPG-KEY-cellglide` as shown above, then `sudo dnf install cellglide`. Fedora ships systemd-resolved as a separate package; without it CellGlide cannot manage DNS, so `sudo dnf install systemd-resolved`, and `sudo systemctl enable --now systemd-resolved` only if it is installed but not running.
 
 ### After installing
 
@@ -203,12 +203,12 @@ Debian 默认不带 systemd-resolved；没有它 CellGlide 不能接管 DNS，�
 直接安装（包里带有软件源配置和公钥，之后 `dnf upgrade` 会自动更新）：
 
 ```bash
-sudo dnf install https://pkg.cellglide.com/rpm/x86_64/cellglide-1.0.0-1.x86_64.rpm
+sudo dnf install https://pkg.cellglide.com/rpm/x86_64/cellglide-1.3.0-1.x86_64.rpm
 ```
 
 第一次通过软件源安装或 `dnf upgrade` 时，dnf 会询问是否导入 CellGlide 的签名公钥（指纹 `71082C14C8979B6C13E1B1D728A16C8C0A0D2A98`），核对后确认即可。
 
-arm64 机器把路径换成 `rpm/aarch64/`、文件名换成 `cellglide-1.0.0-1.aarch64.rpm`。
+arm64 机器把路径换成 `rpm/aarch64/`、文件名换成 `cellglide-1.3.0-1.aarch64.rpm`。
 
 或者先配置软件源再装：
 
