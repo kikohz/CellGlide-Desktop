@@ -6,12 +6,13 @@
 
 - [x] `cargo test --workspace --locked`：1451 通过，0 失败，18 个忽略；`cargo clippy ... -D warnings` 和 `cargo fmt` 通过（`40299e4` 的代码）。
 - [x] CI：访问地图的提交 `3aa7893` 全部任务通过（含 Windows），运行 50879810966。
-- [ ] CI：之后的提交还没有推送，也就没有跑过；其中更新提醒改了 Windows 共用的 `cg-ffi` 和 `cg-tools`。
+- [x] CI：`1f73062`（运行 50982315967）四个 Windows 任务编译失败，Linux 任务通过。原因：`e227985` 在两个平台共用的 doctor 里调用了只在 Linux 编译的 `resume_check`。`fd0390f` 修复；本机按 `x86_64-pc-windows-gnu` 对整个工作区跑 clippy 通过（没有运行 Windows 测试）。
+- [ ] CI：`fd0390f` 及之后的提交全部任务通过。
 
-## 2. 安装包（x86_64，本机 Docker 的 Ubuntu 22.04 构建容器，提交 `40299e4`）
+## 2. 安装包（x86_64，本机 Docker 的 Ubuntu 22.04 构建容器，提交 `fd0390f`）
 
-- `cellglide_1.3.0-1_amd64.deb` `b0068f6db2ad75a951a485c7305c1187464528c7cefbfdf57daeef415b9d6a11`
-- `cellglide-1.3.0-1.x86_64.rpm`（未签名）`acb8262686ccb65dcd20668db0e95d4069fd84c11adddd44b2a73426a790c87d`
+- `cellglide_1.3.0-1_amd64.deb` `548b270d0a9182eae3a3d10142156a9ecc8c6a6935f0fa12074faa6fc2afff02`
+- `cellglide-1.3.0-1.x86_64.rpm`（未签名）`42cc1dc092189d0c1aebf593b191fc8ffbfc9266bf46ac94f8c417f5894b60cb`
 
 - [x] `scripts/check-package-conffiles.sh` 通过（只有 x86_64，跨架构比对要等 arm64）。
 - [x] 首次试打的 deb 与线上 1.0.0 的文件清单、权限相同。依赖只多了推荐的 `fonts-noto-cjk`。
@@ -19,6 +20,8 @@
 - [ ] arm64 的 deb 和 rpm 没有构建。
 
 ## 3. 安装、升级、卸载（x86_64，Lima 虚拟机，每次全新，测完即删）
+
+测的是 `40299e4` 打的包；`fd0390f` 重打的 deb 与它相比只有 `cellglide-service` 这个文件不同，没有重测。
 
 `scripts/test-install-vm.sh`。「升级」是装线上的 1.0.0，再升级到 1.3.0：服务仍启用并运行、设置保留；停用的服务升级后仍停用。两种情形最后都卸载，并比对 DNS、路由和 NetworkManager 前后一致。
 
@@ -52,7 +55,7 @@
 ## 5. 发布前
 
 - [ ] 推送 `linux`，CI 全部通过。
-- [ ] 构建 arm64（ARM VPS），把 `dist/1.3.0/` 的两种架构放到 Mac 上。程序代码要与 `40299e4` 相同。
+- [ ] 构建 arm64（ARM VPS），把 `dist/1.3.0/` 的两种架构放到 Mac 上。程序代码要与 `fd0390f` 相同。
 - [ ] Mac 上 `dist/` 里有以前三个版本的包，`signed.noindex/` 里有它们已签名的 rpm。
 - [ ] Mac 上跑 `scripts/test-publish-local.sh`（一次性密钥的演练；这次改了发布脚本，还没有完整跑过）。
 - [ ] 官网隐私政策先上线，见发布说明开头。
