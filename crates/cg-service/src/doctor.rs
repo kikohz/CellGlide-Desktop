@@ -19,8 +19,11 @@ pub async fn checks(endpoint: &MuxEndpoint, root: &Path) -> Vec<Check> {
         .as_ref()
         .ok()
         .map(|devices| devices.iter().map(|d| d.serial.clone()).collect::<Vec<_>>());
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut phone = phone_and_trust(endpoint, serials.as_deref()).await;
-    // Plugged in but held by another program: say so, with its own fix.
+    // Plugged in but held by another program (seen in sysfs, so Linux only): say so, with its
+    // own fix.
+    #[cfg(unix)]
     if let Some(check) = phone.iter_mut().find(|c| c.id == CheckId::Phone && !c.ok)
         && crate::resume_check::phone_held(root)
     {
